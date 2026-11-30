@@ -1,0 +1,15 @@
+{
+  "testCaseId": "TC-INT-01",
+  "standard": "ISO/IEC/IEEE 29148:2018 (M1.2 Audit Note #1 & #3 Full-Chain Guard Integration)",
+  "evaluatedAt": "2026-11-30T01:24:07.703Z",
+  "metrics": {
+    "invalidParamRejectedWith32602": true,
+    "invalidParamDiskShaUnchanged": true,
+    "opaqueSceneBlockedOverWs": true,
+    "opaqueSceneDiskShaUnchanged": true,
+    "managedSceneCommittedOverWs": true,
+    "managedDiffStrictSingleLine": true,
+    "managedDiffTargetedScene01Only": true
+  },
+  "verdict": "PASSED"
+}

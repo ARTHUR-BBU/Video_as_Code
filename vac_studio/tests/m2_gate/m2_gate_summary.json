@@ -1,0 +1,73 @@
+{
+  "acceptanceGate": "M2_DIFF_HEATMAP_TEMPLATE_ARMORY_AND_GUARD_E2E",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.4, §8.4 & M1.2 Note #1/#3)",
+  "evaluatedAt": "2026-11-30T01:24:07.705Z",
+  "totalDurationSeconds": 0.54,
+  "mode": "SKELETON_AUDIT",
+  "skeletonArmed": true,
+  "criteria": {
+    "c1_diffHeatmap": {
+      "testCaseId": "TC-DIFF-01",
+      "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.4 & §8.4)",
+      "evaluatedAt": "2026-11-30T01:24:07.204Z",
+      "workload": {
+        "width": 1920,
+        "height": 1080,
+        "blockSizePx": 200,
+        "displacementXPx": 10,
+        "expectedDisplacedPixels": 4000,
+        "expectedMeanDiff": 0.445602
+      },
+      "metrics": {
+        "computeTimeMs": -1,
+        "withinOneFrameBudget": false,
+        "reportedMeanDiff": -1,
+        "meanDiffError": 999,
+        "meanDiffAccurate": false,
+        "transparentBackgroundPercent": 0,
+        "highlightedEdgePercent": 0,
+        "heatmapContractPassed": false
+      },
+      "verdict": "FAILED",
+      "failureReason": "SKELETON_AUDIT_MODE: Diff engine not yet implemented (Pending M2)"
+    },
+    "c2_templateArmory": {
+      "testCaseId": "TC-TPL-01",
+      "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §1.1, RSK-08 & §8.4)",
+      "evaluatedAt": "2026-11-30T01:24:07.217Z",
+      "workload": {
+        "catalogIndexFile": "openmotion_catalog_index.json",
+        "sampleTemplateId": "motion-0220cd62-09db-43d7-87f7-494ec9ee0441",
+        "legacyFixtureFile": "tests/fixtures/template_legacy_sample.tsx"
+      },
+      "metrics": {
+        "catalogTemplateCount": 0,
+        "catalogMeetsMin280": false,
+        "parseAndValidateMs": -1,
+        "within200msBudget": false,
+        "searchMatchedTarget": false,
+        "sandboxDryRunPassed": false,
+        "generatedMotionIrScenes": 0,
+        "srcDirectoryUntouched": true
+      },
+      "verdict": "FAILED",
+      "failureReason": "SKELETON_AUDIT_MODE: Template Armory loader not yet implemented (Pending M2)"
+    },
+    "c3_guardRpcE2E": {
+      "testCaseId": "TC-INT-01",
+      "standard": "ISO/IEC/IEEE 29148:2018 (M1.2 Audit Note #1 & #3 Full-Chain Guard Integration)",
+      "evaluatedAt": "2026-11-30T01:24:07.703Z",
+      "metrics": {
+        "invalidParamRejectedWith32602": true,
+        "invalidParamDiskShaUnchanged": true,
+        "opaqueSceneBlockedOverWs": true,
+        "opaqueSceneDiskShaUnchanged": true,
+        "managedSceneCommittedOverWs": true,
+        "managedDiffStrictSingleLine": true,
+        "managedDiffTargetedScene01Only": true
+      },
+      "verdict": "PASSED"
+    }
+  },
+  "overallVerdict": "M2_GATE_FAILED"
+}
