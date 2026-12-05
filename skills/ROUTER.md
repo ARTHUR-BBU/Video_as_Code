@@ -19,4 +19,4 @@
 All cross-skill script invocations **must** use **repo-root-relative paths**: `skills/<skill>/scripts/<script>`. Bare `scripts/...` paths are forbidden in cross-skill references.
 
 ## 3. Optional Host/Global Extensions (Outside Repo)
-Host environments may additionally expose global skills (e.g., `web-sims`, `hyperframes`, `chatcut-*`). They are **not** counted in the 7 repo slots above and are optional host-level extensions.
+Host environments may additionally expose global skills (e.g., `web-sims`, `hyperframes`). They are **not** counted in the 7 repo slots above and are optional host-level extensions.

@@ -152,7 +152,7 @@ Agent 严禁在后台执行长阻塞任务而保持沉默：
 │    - Engine B (HyperFrames - Tier 2 伴侣): HTML/GSAP 极速 Seek 批量渲染      │
 │    - Engine C (Python Editorial): MoviePy + NumPy + Pillow，单脚本微纪录片   │
 │    - Engine D (Web Sims): Three.js/Canvas 纯时间函数 60fps 物理演进采集      │
-│    - Engine E (ChatCut Desktop): 多轨时间轴、人声隔离与语音字幕自动化        │
+│    - Engine E (VAC Studio / FFmpeg + WhisperX): 本地多轨时间轴、语音字幕与混剪│
 │    - Engine F (motion2code - 矢量无损循环): Inline SVG + GSAP 单文件，极轻量矢量 │
 │    - Engine G (Manim / Blender Headless): 数学公式推演与 Blender 3D 资产脚本  │
 └──────────────────────────────────────┬───────────────────────────────────────┘
@@ -256,7 +256,7 @@ Agent 严禁在后台执行长阻塞任务而保持沉默：
 | **高品味 Web/App 界面设计 `[Repo-Local]`** | `taste-skill` (`v2.1`) | 调度 `skills/taste-skill/scripts/draw.mjs` / `inspect.mjs` / `lint.mjs` / `assets.mjs` |
 | **纯平面矢量轻动效与无缝循环 `[Repo-Local]`** | `motion2code` | 运行 `skills/motion2code/scripts/study_video.py` / `frame_diff.py` / `check_anim.py` / `render_anim.py` |
 | **真实录音配乐规范 `[Spec-Only / External]`** | `real-sound` | 仅含工作流规范（混音脚本需外部提供，无源码时降级回 `earshot` 或 `ffmpeg`） |
-| **全局扩展技能 `[Global Agent Skills]`** | `hyperframes` / `web-sims` / `motion-doctrine` / `cut-the-curve` / `chatcut-*` | 由宿主 Agent 环境提供（非本仓库内嵌文件）；Three.js `renderAt(t)` 遵循 `references/cinema-physics-and-qa-playbook.md` |
+| **全局扩展技能 `[Global Agent Skills]`** | `hyperframes` / `web-sims` / `motion-doctrine` / `cut-the-curve` | 由宿主 Agent 环境提供（非本仓库内嵌文件）；Three.js `renderAt(t)` 遵循 `references/cinema-physics-and-qa-playbook.md` |
 | **外部可选工具参考 `[External Optional]`** | `blender-skills` / `Manim` / `three.quarks` / `Tweakpane` / `Openverse API` | 按需安装的外部生态能力，详参 `references/cinema-physics-and-qa-playbook.md` |
 
 ---
