@@ -18,6 +18,7 @@ import { DaemonDiscovery, DiscoveryResult } from './client/bootstrap';
 import { VacRpcClient, ConnectionState } from './client/ws_client';
 
 import { HyperFramesHost } from './components/stage/HyperFramesHost';
+import { DiffOverlayBadge } from './components/stage/DiffOverlayBadge';
 import { RigidTimeline } from './components/timeline/RigidTimeline';
 import { WebAudioMasterClock } from './audio/WebAudioMasterClock';
 
@@ -46,6 +47,10 @@ export function App() {
   );
   const [engineReady, setEngineReady] = useState(false);
   const [activeTab, setActiveTab] = useState<'armory' | 'templates' | 'sounds'>('armory');
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [templateResults, setTemplateResults] = useState<Array<{ id: string; title: string }>>([]);
+  const [templateTotal, setTemplateTotal] = useState<number | null>(null);
+  const [templateDryRunStatus, setTemplateDryRunStatus] = useState<string | null>(null);
   const [showSafeGuides, setShowSafeGuides] = useState(true);
   const [timelineZoom, setTimelineZoom] = useState(100);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
@@ -76,6 +81,24 @@ export function App() {
       clock.dispose();
     };
   }, [fps, totalFrames]);
+
+  // Fetch 287-Template Armory catalog when Presets tab is active
+  useEffect(() => {
+    if (activeTab !== 'templates' || !discovery?.port) return;
+    const ctrl = new AbortController();
+    fetch(`http://127.0.0.1:${discovery.port}/api/templates?q=${encodeURIComponent(templateQuery)}&limit=20`, {
+      signal: ctrl.signal
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.matches)) {
+          setTemplateTotal(typeof data.total === 'number' ? data.total : data.matches.length);
+          setTemplateResults(data.matches);
+        }
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [activeTab, templateQuery, discovery?.port]);
 
   const handleSeek = useCallback(
     (frame: number) => {
@@ -603,6 +626,58 @@ export function App() {
               </>
             )}
 
+            {activeTab === 'templates' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <span>OpenMotion Armory ({templateTotal ?? '--'})</span>
+                </div>
+                {templateDryRunStatus && (
+                  <div className="px-2 py-1 rounded bg-emerald-950/50 border border-emerald-800/60 text-emerald-300 text-[10px] font-mono truncate">
+                    {templateDryRunStatus}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={templateQuery}
+                  onChange={(e) => setTemplateQuery(e.target.value)}
+                  placeholder="Search templates..."
+                  className="w-full px-2 py-1 rounded bg-[#181b23] border border-[#232733] text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500"
+                />
+                {templateResults.length === 0 ? (
+                  <div className="text-[11px] text-slate-500 py-2">
+                    {discovery?.port ? 'No matching templates.' : 'Connect daemon to browse 287 templates.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {templateResults.map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        onClick={() => {
+                          if (!rpcClientRef.current) return;
+                          rpcClientRef.current
+                            .call('templates.dryRun', { templateId: tpl.id })
+                            .then((res: any) => {
+                              setTemplateDryRunStatus(
+                                res?.sandboxDryRunPassed
+                                  ? `DryRun OK: ${res.motionIr?.tracks?.scenes?.[0]?.durationFrames ?? 180}f`
+                                  : `DryRun ERR (${res?.syntaxDiagnosticsCount ?? 1})`
+                              );
+                            })
+                            .catch((err: any) => {
+                              setTemplateDryRunStatus(`DryRun FAIL: ${err?.message ?? 'error'}`);
+                            });
+                        }}
+                        className="p-2 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors"
+                      >
+                        <div className="font-medium text-slate-200 truncate">{tpl.title}</div>
+                        <div className="text-[10px] font-mono text-slate-500 truncate">{tpl.id}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'sounds' && (
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -631,6 +706,7 @@ export function App() {
               <span>Gamut: <strong className="text-emerald-400">bt.709</strong></span>
             </div>
             <div className="flex items-center space-x-2">
+              <DiffOverlayBadge activeEngine={activeEngine} />
               <button
                 onClick={() => setShowSafeGuides(!showSafeGuides)}
                 className={`p-1 rounded hover:bg-[#1f232e] transition-colors ${showSafeGuides ? 'text-blue-400' : 'text-slate-500'}`}

@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-DIFF-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.4 & §8.4)",
-  "evaluatedAt": "2026-11-30T01:24:07.204Z",
+  "evaluatedAt": "2026-12-05T15:57:40.044Z",
   "workload": {
     "width": 1920,
     "height": 1080,
@@ -11,15 +11,14 @@
     "expectedMeanDiff": 0.445602
   },
   "metrics": {
-    "computeTimeMs": -1,
-    "withinOneFrameBudget": false,
-    "reportedMeanDiff": -1,
-    "meanDiffError": 999,
-    "meanDiffAccurate": false,
-    "transparentBackgroundPercent": 0,
-    "highlightedEdgePercent": 0,
-    "heatmapContractPassed": false
+    "computeTimeMs": 6.247,
+    "withinOneFrameBudget": true,
+    "reportedMeanDiff": 0.445602,
+    "meanDiffError": 0,
+    "meanDiffAccurate": true,
+    "transparentBackgroundPercent": 100,
+    "highlightedEdgePercent": 100,
+    "heatmapContractPassed": true
   },
-  "verdict": "FAILED",
-  "failureReason": "SKELETON_AUDIT_MODE: Diff engine not yet implemented (Pending M2)"
+  "verdict": "PASSED"
 }

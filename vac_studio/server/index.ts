@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { probeAndBindPort } from './port_prober.js';
 import { attemptSceneMutation } from './ast_engine/guard.js';
 import { parseAstToMotionIR } from './ast_engine/parser.js';
+import { loadCatalogIndex, searchCatalog, loadCatalogAndDryRun } from './template_armory/loader.js';
 
 export interface VacDaemonConfig {
   startPort?: number;
@@ -172,9 +173,42 @@ export class VacStudioDaemon {
       return;
     }
 
+    // Endpoint 4: 287-Template Armory Search (PRD §1.1 & TC-TPL-01)
+    if (url.pathname === '/api/templates') {
+      try {
+        const q = url.searchParams.get('q') ?? '';
+        const limitParam = url.searchParams.get('limit');
+        let limit = 30;
+        if (limitParam !== null) {
+          const parsedLimit = Number(limitParam);
+          if (!Number.isInteger(parsedLimit) || parsedLimit <= 0 || parsedLimit > 200) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: 'INVALID_PARAMS', message: 'limit must be an integer between 1 and 200' }));
+            return;
+          }
+          limit = parsedLimit;
+        }
+        const catalogPath = this.resolveCatalogPath();
+        const catalog = loadCatalogIndex(catalogPath);
+        const matches = searchCatalog(catalog, q, limit);
+        res.statusCode = 200;
+        res.end(JSON.stringify({ total: catalog.length, count: matches.length, matches }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: 'TEMPLATE_CATALOG_ERROR', message: err.message }));
+      }
+      return;
+    }
+
     // Fallback 404
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'NOT_FOUND', path: url.pathname }));
+  }
+
+  private resolveCatalogPath(): string {
+    const parentPath = path.resolve(process.cwd(), '..', 'openmotion_catalog_index.json');
+    if (fs.existsSync(parentPath)) return parentPath;
+    return path.resolve(process.cwd(), 'openmotion_catalog_index.json');
   }
 
   private handleWsConnection(ws: WebSocket, _req: http.IncomingMessage) {
@@ -219,13 +253,24 @@ export class VacStudioDaemon {
   }
 
   private handleJsonRpc(ws: WebSocket, msg: any, clientId: string) {
-    const { id, method, params } = msg;
-
-    if (!method) {
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
       ws.send(
         JSON.stringify({
           jsonrpc: '2.0',
-          error: { code: -32600, message: 'Invalid Request: method is missing' },
+          error: { code: -32600, message: 'Invalid Request: payload must be a JSON object' },
+          id: null
+        })
+      );
+      return;
+    }
+
+    const { id, method, params } = msg;
+
+    if (typeof method !== 'string' || method.length === 0) {
+      ws.send(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          error: { code: -32600, message: 'Invalid Request: method must be a non-empty string' },
           id: id ?? null
         })
       );
@@ -309,17 +354,22 @@ export class VacStudioDaemon {
           break;
         }
 
-        const durationNum = Number(newDurationInFrames);
-        if (typeof newDurationInFrames === 'undefined' || isNaN(durationNum) || durationNum <= 0 || !Number.isInteger(durationNum)) {
+        if (
+          typeof newDurationInFrames !== 'number' ||
+          !Number.isInteger(newDurationInFrames) ||
+          newDurationInFrames <= 0
+        ) {
           ws.send(
             JSON.stringify({
               jsonrpc: '2.0',
-              error: { code: -32602, message: 'Invalid params: newDurationInFrames must be a strictly positive integer' },
+              error: { code: -32602, message: 'Invalid params: newDurationInFrames must be a strictly positive integer number' },
               id
             })
           );
           break;
         }
+
+        const durationNum = newDurationInFrames;
 
         const targetPath = targetFile || path.resolve(process.cwd(), 'tests', 'fixtures', 'ast_sample_act1.tsx');
 
@@ -351,6 +401,52 @@ export class VacStudioDaemon {
                 id
               })
             );
+          });
+        break;
+      }
+
+      case 'templates.search': {
+        if (params?.query !== undefined && typeof params.query !== 'string') {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params: query must be a string' }, id }));
+          break;
+        }
+        if (params?.limit !== undefined && (typeof params.limit !== 'number' || !Number.isInteger(params.limit) || params.limit <= 0 || params.limit > 200)) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params: limit must be an integer between 1 and 200' }, id }));
+          break;
+        }
+        try {
+          const query = params?.query ?? '';
+          const limit = params?.limit ?? 30;
+          const catalog = loadCatalogIndex(this.resolveCatalogPath());
+          const matches = searchCatalog(catalog, query, limit);
+          ws.send(JSON.stringify({ jsonrpc: '2.0', result: { total: catalog.length, matches }, id }));
+        } catch (err: any) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: err.message }, id }));
+        }
+        break;
+      }
+
+      case 'templates.dryRun': {
+        if (params?.templateId !== undefined && (typeof params.templateId !== 'string' || params.templateId.trim().length === 0)) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params: templateId must be a non-empty string' }, id }));
+          break;
+        }
+        if (params?.query !== undefined && typeof params.query !== 'string') {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params: query must be a string' }, id }));
+          break;
+        }
+        const targetTemplateId = params?.templateId;
+        const query = params?.query ?? '';
+        loadCatalogAndDryRun({
+          catalogIndexPath: this.resolveCatalogPath(),
+          query,
+          targetTemplateId
+        })
+          .then((res) => {
+            ws.send(JSON.stringify({ jsonrpc: '2.0', result: res, id }));
+          })
+          .catch((err: any) => {
+            ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: err.message }, id }));
           });
         break;
       }

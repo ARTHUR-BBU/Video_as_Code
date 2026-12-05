@@ -1,22 +1,24 @@
 {
   "testCaseId": "TC-TPL-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §1.1, RSK-08 & §8.4)",
-  "evaluatedAt": "2026-11-30T01:24:07.217Z",
+  "evaluatedAt": "2026-12-05T15:57:40.188Z",
   "workload": {
     "catalogIndexFile": "openmotion_catalog_index.json",
     "sampleTemplateId": "motion-0220cd62-09db-43d7-87f7-494ec9ee0441",
     "legacyFixtureFile": "tests/fixtures/template_legacy_sample.tsx"
   },
   "metrics": {
-    "catalogTemplateCount": 0,
-    "catalogMeetsMin280": false,
-    "parseAndValidateMs": -1,
-    "within200msBudget": false,
-    "searchMatchedTarget": false,
-    "sandboxDryRunPassed": false,
-    "generatedMotionIrScenes": 0,
+    "independentDiskCatalogCount": 287,
+    "catalogTemplateCount": 287,
+    "catalogMeetsMin280": true,
+    "parseAndValidateMs": 25.515,
+    "within200msBudget": true,
+    "searchMatchedTarget": true,
+    "sandboxDryRunPassed": true,
+    "negativeControlRejectedBrokenTsx": true,
+    "motionIrSchemaValid": true,
+    "generatedMotionIrScenes": 1,
     "srcDirectoryUntouched": true
   },
-  "verdict": "FAILED",
-  "failureReason": "SKELETON_AUDIT_MODE: Template Armory loader not yet implemented (Pending M2)"
+  "verdict": "PASSED"
 }

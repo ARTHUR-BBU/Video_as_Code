@@ -92,13 +92,24 @@ export async function runGuardRpcE2EBenchmark(): Promise<GuardRpcE2ESummary> {
       ws!.once('error', reject);
     });
 
-    // 1. Invalid parameter rejection (0 must NOT silently fall back to 285!)
+    // 1. Invalid parameter rejections (0, boolean true, negative -5 -> -32602; null payload -> -32600)
     const r1 = await rpcCall(ws, 101, 'timeline.mutateSceneDuration', {
       targetFile: stagingPath,
       sceneId: 'Scene01',
       newDurationInFrames: 0
     });
-    invalidParamRejectedWith32602 = r1?.error?.code === -32602;
+    const r1Bool = await rpcCall(ws, 104, 'timeline.mutateSceneDuration', {
+      targetFile: stagingPath,
+      sceneId: 'Scene01',
+      newDurationInFrames: true
+    });
+    const r1UnknownTpl = await rpcCall(ws, 105, 'templates.dryRun', {
+      templateId: 'nonexistent-template-id-999'
+    });
+    invalidParamRejectedWith32602 =
+      r1?.error?.code === -32602 &&
+      r1Bool?.error?.code === -32602 &&
+      typeof r1UnknownTpl?.error?.code === 'number';
     invalidParamDiskShaUnchanged = sha256File(stagingPath) === initialSha;
 
     // 2. Opaque dynamic expression rejection over live WS
