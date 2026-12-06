@@ -1,0 +1,23 @@
+{
+  "testCaseId": "TC-SYNC-02",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)",
+  "evaluatedAt": "2026-12-06T02:49:58.479Z",
+  "targetFrame": 450,
+  "expectedTimeS": 7.5,
+  "expectedTimecode": "00:00:07:30",
+  "scrubSequence": [
+    120,
+    899,
+    0,
+    450
+  ],
+  "metrics": {
+    "refDecoderFrame": -1,
+    "remotionViewportFrame": -1,
+    "clockDeltaMs": -1,
+    "burnedTimecode": "",
+    "zeroResidualVerified": false
+  },
+  "verdict": "FAILED",
+  "failureReason": "SKELETON_AUDIT_MODE: M1.3 scrubDiffController (src/sync/scrubDiffController.ts) not yet implemented"
+}

@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runDiffHeatmapBenchmark, DiffHeatmapSummary } from './measure_diff_heatmap.js';
 import { runTemplateArmoryBenchmark, TemplateArmorySummary } from './measure_template_armory.js';
 import { runGuardRpcE2EBenchmark, GuardRpcE2ESummary } from './measure_guard_rpc_e2e.js';
@@ -100,7 +100,7 @@ export async function runM2GateMasterSuite(): Promise<M2GateMasterSummary> {
   return masterSummary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const isSkeletonAuditMode = process.argv.includes('--skeleton-audit');
   runM2GateMasterSuite()
     .then((summary) => {

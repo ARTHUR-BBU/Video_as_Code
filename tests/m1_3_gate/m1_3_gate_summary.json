@@ -1,0 +1,51 @@
+{
+  "acceptanceGate": "M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Cases 4 & 5)",
+  "evaluatedAt": "2026-12-06T02:49:58.491Z",
+  "totalDurationSeconds": 0.02,
+  "mode": "SKELETON_AUDIT",
+  "skeletonArmed": true,
+  "criteria": {
+    "c1_scrubDiffLock": {
+      "testCaseId": "TC-SYNC-02",
+      "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)",
+      "evaluatedAt": "2026-12-06T02:49:58.479Z",
+      "targetFrame": 450,
+      "expectedTimeS": 7.5,
+      "expectedTimecode": "00:00:07:30",
+      "scrubSequence": [
+        120,
+        899,
+        0,
+        450
+      ],
+      "metrics": {
+        "refDecoderFrame": -1,
+        "remotionViewportFrame": -1,
+        "clockDeltaMs": -1,
+        "burnedTimecode": "",
+        "zeroResidualVerified": false
+      },
+      "verdict": "FAILED",
+      "failureReason": "SKELETON_AUDIT_MODE: M1.3 scrubDiffController (src/sync/scrubDiffController.ts) not yet implemented"
+    },
+    "c2_visibilityThrottle": {
+      "testCaseId": "TC-SYNC-03",
+      "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
+      "evaluatedAt": "2026-12-06T02:49:58.489Z",
+      "freezeTargetFrame": 300,
+      "hiddenDurationMs": 3000,
+      "maxRecoveryFramesBudget": 2,
+      "maxPostRecoveryErrorMsBudget": 8,
+      "metrics": {
+        "frozenAtFrame300": false,
+        "bogusSamplesWhileHidden": -1,
+        "recoveryFrames": -1,
+        "postRecoveryMaxAbsErrorMs": -1
+      },
+      "verdict": "FAILED",
+      "failureReason": "SKELETON_AUDIT_MODE: M1.3 visibilityGuard (src/sync/visibilityGuard.ts) not yet implemented"
+    }
+  },
+  "overallVerdict": "M1_3_GATE_FAILED"
+}

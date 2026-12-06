@@ -10,6 +10,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launchStudio, StudioInstance } from '../server/studio_launcher.js';
 import { runTimelineZoomBenchmark, TimelineZoomSummary } from './measure_timeline_zoom.js';
 import { runPlayheadDriftBenchmark, PlayheadDriftSummary } from './measure_playhead_drift.js';
@@ -160,7 +161,7 @@ export async function runM1GateMasterSuite(): Promise<M1GateMasterSummary> {
   }
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runM1GateMasterSuite()
     .then((s) => {
       if (s.overallVerdict !== 'M1_GATE_PASSED') process.exit(1);

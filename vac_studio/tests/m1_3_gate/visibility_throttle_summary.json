@@ -1,0 +1,17 @@
+{
+  "testCaseId": "TC-SYNC-03",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
+  "evaluatedAt": "2026-12-06T02:49:58.489Z",
+  "freezeTargetFrame": 300,
+  "hiddenDurationMs": 3000,
+  "maxRecoveryFramesBudget": 2,
+  "maxPostRecoveryErrorMsBudget": 8,
+  "metrics": {
+    "frozenAtFrame300": false,
+    "bogusSamplesWhileHidden": -1,
+    "recoveryFrames": -1,
+    "postRecoveryMaxAbsErrorMs": -1
+  },
+  "verdict": "FAILED",
+  "failureReason": "SKELETON_AUDIT_MODE: M1.3 visibilityGuard (src/sync/visibilityGuard.ts) not yet implemented"
+}
