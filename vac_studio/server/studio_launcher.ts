@@ -7,7 +7,7 @@
  */
 
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer, ViteDevServer } from 'vite';
 import { VacStudioDaemon } from './index.js';
 
@@ -94,7 +94,7 @@ export async function launchStudio(options: { daemonStartPort?: number; viewport
 }
 
 // Standalone execution entrypoint
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   launchStudio()
     .then((instance) => {
       const shutdown = async () => {

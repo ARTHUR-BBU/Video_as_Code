@@ -7,28 +7,51 @@
  * 3. HyperFrames Three.js/GSAP deterministic postMessage seek verification
  */
 
+import fs from 'node:fs';
 import { spawn, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
+
+function resolveChromeBinary(): string {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+    return process.env.CHROME_PATH;
+  }
+  if (process.platform === 'win32') {
+    return 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  }
+  for (const candidate of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'google-chrome';
+}
+
+export interface ChromeCdpOptions {
+  enableBackgroundThrottling?: boolean;
+}
 
 export class ChromeCdpHarness {
   public chrome: ChildProcess;
   public ws: WebSocket | null = null;
   public cdpPort: number;
+  public targetId = '';
   private msgId = 1;
 
-  constructor(cdpPort = 9225) {
+  constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
     this.cdpPort = cdpPort;
-    const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-    this.chrome = spawn(chromePath, [
+    const chromePath = resolveChromeBinary();
+    const args = [
       '--headless=new',
       `--remote-debugging-port=${cdpPort}`,
       '--no-proxy-server',
       '--proxy-server=direct://',
       '--proxy-bypass-list=*',
       '--no-first-run',
-      '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding',
-      '--disable-backgrounding-occluded-windows',
+      ...(options.enableBackgroundThrottling
+        ? []
+        : [
+            '--disable-background-timer-throttling',
+            '--disable-renderer-backgrounding',
+            '--disable-backgrounding-occluded-windows'
+          ]),
       '--disable-extensions',
       '--disable-sync',
       '--disable-default-apps',
@@ -38,12 +61,13 @@ export class ChromeCdpHarness {
       '--enable-zero-copy',
       '--ignore-gpu-blocklist',
       '--use-gl=angle',
-      '--use-angle=d3d11',
+      ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),
       '--in-process-gpu',
       '--run-all-compositor-stages-before-draw',
       '--window-size=1920,1080',
       'about:blank'
-    ]);
+    ];
+    this.chrome = spawn(chromePath, args);
   }
 
   async connect(timeoutMs = 5000): Promise<void> {
@@ -55,6 +79,7 @@ export class ChromeCdpHarness {
         const tabs = (await res.json()) as any[];
         if (tabs && tabs.length > 0 && tabs[0].webSocketDebuggerUrl) {
           wsUrl = tabs[0].webSocketDebuggerUrl;
+          this.targetId = tabs[0].id || '';
           break;
         }
       } catch {
@@ -128,6 +153,20 @@ export class ChromeCdpHarness {
 
   async navigate(url: string): Promise<void> {
     await this.send('Page.navigate', { url });
+  }
+
+  async createTab(url = 'about:blank'): Promise<string> {
+    const res = await this.send('Target.createTarget', { url });
+    if (!res?.targetId) throw new Error('CDP_CREATE_TAB_FAILED: missing targetId');
+    return res.targetId;
+  }
+
+  async activateTab(targetId: string): Promise<void> {
+    await this.send('Target.activateTarget', { targetId });
+  }
+
+  async closeTab(targetId: string): Promise<void> {
+    await this.send('Target.closeTarget', { targetId });
   }
 
   async waitForCondition(expression: string, timeoutMs = 8000, pollIntervalMs = 50): Promise<void> {

@@ -1,15 +1,16 @@
 {
   "acceptanceGate": "M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Cases 4 & 5)",
-  "evaluatedAt": "2026-12-06T02:49:58.491Z",
-  "totalDurationSeconds": 0.02,
+  "evaluatedAt": "2026-12-06T03:04:15.625Z",
+  "totalDurationSeconds": 0.03,
   "mode": "SKELETON_AUDIT",
   "skeletonArmed": true,
   "criteria": {
     "c1_scrubDiffLock": {
       "testCaseId": "TC-SYNC-02",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)",
-      "evaluatedAt": "2026-12-06T02:49:58.479Z",
+      "evaluatedAt": "2026-12-06T03:04:15.614Z",
+      "readbackChannel": "CDP_CANVAS_OPTICAL_BARCODE_AND_REMOTION_REF",
       "targetFrame": 450,
       "expectedTimeS": 7.5,
       "expectedTimecode": "00:00:07:30",
@@ -17,13 +18,19 @@
         120,
         899,
         0,
+        450,
+        0,
         450
       ],
       "metrics": {
-        "refDecoderFrame": -1,
+        "opticalDecodedFrame": -1,
         "remotionViewportFrame": -1,
         "clockDeltaMs": -1,
-        "burnedTimecode": "",
+        "audioClockDeltaMs": -1,
+        "ptsDeltaMs": -1,
+        "opticalTimecode": "",
+        "canvasPixelSha256": "",
+        "deterministicRepeatShaMatch": false,
         "zeroResidualVerified": false
       },
       "verdict": "FAILED",
@@ -32,16 +39,21 @@
     "c2_visibilityThrottle": {
       "testCaseId": "TC-SYNC-03",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
-      "evaluatedAt": "2026-12-06T02:49:58.489Z",
+      "evaluatedAt": "2026-12-06T03:04:15.623Z",
+      "driver": "CHROME_CDP_REAL_TAB_SWITCH_THROTTLED",
       "freezeTargetFrame": 300,
       "hiddenDurationMs": 3000,
       "maxRecoveryFramesBudget": 2,
       "maxPostRecoveryErrorMsBudget": 8,
       "metrics": {
-        "frozenAtFrame300": false,
+        "nativeHiddenEvents": -1,
+        "nativeVisibleEvents": -1,
+        "frozenDuringHiddenWindow": false,
         "bogusSamplesWhileHidden": -1,
         "recoveryFrames": -1,
-        "postRecoveryMaxAbsErrorMs": -1
+        "postRecoveryMaxAbsErrorMs": -1,
+        "postRecoverySampleCount": 0,
+        "hasPhysicalVariance": false
       },
       "verdict": "FAILED",
       "failureReason": "SKELETON_AUDIT_MODE: M1.3 visibilityGuard (src/sync/visibilityGuard.ts) not yet implemented"
