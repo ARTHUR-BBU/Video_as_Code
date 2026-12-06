@@ -141,9 +141,9 @@ export class WebAudioMasterClock {
 
   public getAudioTimeAtDisplayMs(
     expectedDisplayTimeMs: number
-  ): { timeS: number; source: 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP' | 'AUDIO_CONTEXT_CURRENT_TIME' | 'WALL_FALLBACK' } {
+  ): { timeS: number; source: 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP' | 'AUDIO_CONTEXT_CURRENT_TIME' | 'WALL_FALLBACK' | 'CLOCK_PAUSED' } {
     if (this.state !== 'PLAYING') {
-      return { timeS: this.pauseTimeS, source: 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP' };
+      return { timeS: this.pauseTimeS, source: 'CLOCK_PAUSED' };
     }
     if (this.ctx && this.ctx.state === 'running') {
       if (typeof this.ctx.getOutputTimestamp === 'function') {

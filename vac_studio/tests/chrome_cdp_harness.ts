@@ -36,6 +36,7 @@ export class ChromeCdpHarness {
   public targetId = '';
   private windowId: number | null = null;
   private msgId = 1;
+  private spawnError: Error | null = null;
 
   constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
     this.cdpPort = cdpPort;
@@ -76,12 +77,18 @@ export class ChromeCdpHarness {
       'about:blank'
     ];
     this.chrome = spawn(chromePath, args);
+    this.chrome.on('error', (err) => {
+      this.spawnError = err;
+    });
   }
 
   async connect(timeoutMs = 15000): Promise<void> {
     const pollStart = performance.now();
     let wsUrl = '';
     while (performance.now() - pollStart < timeoutMs) {
+      if (this.spawnError) {
+        throw new Error(`CHROME_SPAWN_ERROR: ${this.spawnError.message}`);
+      }
       try {
         const res = await fetch(`http://127.0.0.1:${this.cdpPort}/json/list`);
         const tabs = (await res.json()) as any[];

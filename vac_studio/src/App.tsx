@@ -1048,12 +1048,14 @@ export function App() {
         preload="auto"
         style={{
           position: 'fixed',
-          width: 320,
-          height: 180,
-          opacity: 0.001,
+          width: 160,
+          height: 90,
+          opacity: 1,
+          zIndex: 30,
+          borderRadius: 4,
           pointerEvents: 'none',
-          left: 0,
-          top: 0
+          right: 12,
+          bottom: 12
         }}
       />
       <canvas

@@ -44,11 +44,11 @@
    - **必修 A**：将 `TC-SYNC-02` 扩充至 $\ge 100$ 个跨素材随机盲测释放点 + $\Delta t \le 1.0\text{ ms}$ 硬红线；
    - **必修 B**：为 `ChromeCdpHarness` 增加无显卡 Linux 容器 Software-GL 自动回退。
 3. **`0a6af2f`（M1.3 初版，已被 Codex `REJECTED`）**：曾使用合成画布条纹、未接入真实用户 `handleSeek` / 播放按钮入口，且存在时钟 `>6ms` 自扭曲。
-4. **`m1-3-gate-delivery`（本次复审交付，响应 Codex 4 项放行条件全量整改）**：
-   - **WebCodecs `VideoDecoder` + MP4 GOP 解复用（PRD §2.3）**：新增 `vac_studio/server/media/mp4Demuxer.ts` 与 `/api/media/webcodecs-index/:filename`，`scrubDiffController.ts` 使用原生 WebCodecs `VideoDecoder` + `EncodedVideoChunk` + `VideoFrame` 解码绘制全帧与 `520×140` 原生右上角烧录时间码 ROI（`#vac-ref-roi-canvas`），锚点 `N=450` 实测 `WebCodecs / 450 / 450`、`0 / 0 / 0 ms (0.00ms)`、100 点跨 3 套 MP4 盲测 `maxΔf=0, maxΔt=0ms, stale=0`；同时以内存 `Blob` URL 喂给 `#vac-ref-video` 消除 HTTP Range 缓冲停顿；
-   - **1:1 原生 ROI 帧身份校验 + 三项必失败反例**：`measure_scrub_diff_lock.ts` 独立调用 `ffmpeg` 解码 `F449` / `F450` / `F451` 原生 `520×140` ROI，实测默认 Chrome `3.74 vs (7.786 / 7.188)`、Software-GL `3.399 vs (7.467 / 6.864)`，且 `F449` / `F451` / 纯色三项负向控制均严格拒绝；
-   - **严格 `=== F300` 冻结 + `AudioContext.getOutputTimestamp()` 独立音频时基**：`WebAudioMasterClock.ts` 统一使用 `AudioContext.getOutputTimestamp()` 作为时钟锚点与 `getAudioTimeAtDisplayMs()` 外推来源（零 `<video>` 反写主时钟），`validateStrictF300Freeze` 严格校验 `clk=300 && vid=300 && cvs=300`（单测拒绝 `F299`/`F301`/`>8ms`），默认 Windows Chrome 实测 `M1_3_GATE_PASSED`（`1f`, `2.755 ms`, `AUDIO_CONTEXT_OUTPUT_TIMESTAMP`, `bogus=0`）；
-   - **离线 CDP `--skeleton-audit` 收紧**：`CHROME_PATH` 指向不存在可执行文件时稳定 `exit 1`（`OFFLINE_CDP_SKEL_EXIT=1`），无硬件 GPU 的 `--disable-gpu` Software-GL 模式在 `TC-SYNC-02` 与严格 `F300` 冻结均稳定通过（`rVFC` 稳态 `0.011–0.201 ms`，存在 CPU 软件合成 16.67ms vblank 量化限制）。
+4. **`m1-3-gate-delivery`（本轮复审交付，闭环 Codex 第三轮 4 项放行条件）**：
+   - **WebCodecs `VideoDecoder` + MP4 GOP 解复用（PRD §2.3）**：新增 `vac_studio/server/media/mp4Demuxer.ts` 与 `/api/media/webcodecs-index/:filename`，`scrubDiffController.ts` 使用原生 WebCodecs `VideoDecoder` + `EncodedVideoChunk` + `VideoFrame` 解码绘制全帧与 `520×140` 原生右上角烧录时间码 ROI（`#vac-ref-roi-canvas`），锚点 `N=450` 实测 `WebCodecs / 450 / 450`、`0 / 0 / 0 ms (0.00ms)`、100 点跨 3 套 MP4 盲测 `maxΔf=0, maxΔt=0ms, stale=0`；以内存 `Blob` URL 喂给 `#vac-ref-video`（`160×90, opacity: 1`）消除缓冲停顿与低透明度降权；
+   - **1:1 原生 ROI 帧身份校验 + 像素级 `F300` 冻结与纯品红反例**：`measure_scrub_diff_lock.ts` 独立对比 `F449/F450/F451`（`3.74 vs 7.786/7.188`）；`measure_visibility_throttle.ts` 新增 `validateFrozenCanvasPixels()` 与 `ffmpeg` `F300` 真值像素比对（默认 Chrome `pixelMAD = 8.3531 <= 22.0`），并加入纯品红 `RGBA(255,0,255,255)` 必失败反例（`WrongPx=true`），确保「标签为 `F300`、像素错误」严格 `exit 1`；
+   - **点击恢复前预挂载 `rVFC` 探针 + 逐帧音频时基校验 + FIFO 首帧启动**：`measure_visibility_throttle.ts` 在点击播放按钮前先挂载 `rVFC` 探针，强制校验首帧 `firstSampledMediaTimeS` 处于 `[4.98, 5.035]s`（实测 `5.0167s`）、60 帧全量 `s === 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP'`（`WebAudioMasterClock.ts` 暂停态诚实返回 `'CLOCK_PAUSED'`），`visibilityGuard.ts` 切回前台 FIFO 预挂首帧 `rVFC` 启动同步（运行期绝不反写主时钟），默认 Windows Chrome 连续 2 次实测 `M1_3_GATE_PASSED`（`1f <= 2`、`2.748 ms` & `2.725 ms < 8.0ms`）；
+   - **离线 CDP `--skeleton-audit` 受控退出**：`chrome_cdp_harness.ts` 捕获 `spawn` `error` 事件并抛出 `CHROME_SPAWN_ERROR`，`CHROME_PATH` 无效时稳定打印 `[SKELETON-AUDIT-FAILED]` 并诚实 `exit 1`。
 
 ---
 

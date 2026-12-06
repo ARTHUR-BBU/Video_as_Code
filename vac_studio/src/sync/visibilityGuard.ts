@@ -48,7 +48,41 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   let rvfcId: number | null = null;
   let integralErrorS = 0;
   let lastVideoMediaTime = -1;
+  let firstResumeRvfcId: number | null = null;
+  let pendingResumeStart = false;
   let disposed = false;
+
+  const cancelFirstResumeFrame = () => {
+    const video = getVideo();
+    if (firstResumeRvfcId !== null && video && typeof (video as any).cancelVideoFrameCallback === 'function') {
+      try {
+        (video as any).cancelVideoFrameCallback(firstResumeRvfcId);
+      } catch {}
+    }
+    firstResumeRvfcId = null;
+  };
+
+  const armFirstResumeFrame = (video: HTMLVideoElement) => {
+    cancelFirstResumeFrame();
+    if (typeof (video as any).requestVideoFrameCallback !== 'function') return;
+    firstResumeRvfcId = (video as any).requestVideoFrameCallback(
+      (_now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => {
+        firstResumeRvfcId = null;
+        if (disposed || !pendingResumeStart || (typeof document !== 'undefined' && document.hidden)) {
+          if (!disposed && !(typeof document !== 'undefined' && document.hidden)) {
+            armFirstResumeFrame(video);
+          }
+          return;
+        }
+        pendingResumeStart = false;
+        lastVideoMediaTime = meta.mediaTime;
+        clock.seekTimeS(meta.mediaTime);
+        clock.playSync(false, meta.expectedDisplayTime);
+        onResumeUi?.();
+        startRvfc();
+      }
+    );
+  };
 
   if (typeof window !== 'undefined') {
     (window as any).__VAC_TELEMETRY_SAMPLES__ = samples;
@@ -108,12 +142,10 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const tVideoS = metadata.mediaTime;
       const errorS = tVideoS - tAudioS;
 
-      // Slave <video> PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8)
+      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8)
       if (Math.abs(errorS) > 0.005) {
         integralErrorS = Math.max(-0.02, Math.min(0.02, integralErrorS + errorS * (1 / fps)));
-        const maxRate = Math.abs(errorS) > 0.008 ? 1.15 : 1.05;
-        const minRate = Math.abs(errorS) > 0.008 ? 0.85 : 0.95;
-        const targetRate = Math.max(minRate, Math.min(maxRate, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
+        const targetRate = Math.max(0.95, Math.min(1.05, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
         if (Math.abs(targetRate - video.playbackRate) > 0.005) {
           video.playbackRate = targetRate;
         }
@@ -184,43 +216,31 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       }
       drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
       lastVideoMediaTime = -1;
+      pendingResumeStart = true;
+      if (firstResumeRvfcId === null) {
+        armFirstResumeFrame(video);
+      }
+      const fallbackTimer = setTimeout(() => {
+        if (!disposed && pendingResumeStart) {
+          pendingResumeStart = false;
+          clock.seek(targetFrame);
+          clock.playSync(false);
+          onResumeUi?.();
+          startRvfc();
+        }
+      }, 150);
       try {
         await video.play();
-      } catch {}
-      let firstDisplayMs: number | undefined;
-      let firstMediaTimeS: number | undefined;
-      if (typeof (video as any).requestVideoFrameCallback === 'function') {
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          let seen = 0;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve();
-          };
-          const timer = setTimeout(finish, 120);
-          const onFirst = (_now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => {
-            seen++;
-            firstDisplayMs = meta.expectedDisplayTime;
-            firstMediaTimeS = meta.mediaTime;
-            if (seen >= 2 || meta.mediaTime > targetTimeS + 0.005) {
-              finish();
-            } else {
-              (video as any).requestVideoFrameCallback(onFirst);
-            }
-          };
-          (video as any).requestVideoFrameCallback(onFirst);
-        });
+      } catch {
+        clearTimeout(fallbackTimer);
+        if (!disposed && pendingResumeStart) {
+          pendingResumeStart = false;
+          clock.seek(targetFrame);
+          clock.playSync(false);
+          onResumeUi?.();
+          startRvfc();
+        }
       }
-      if (typeof firstMediaTimeS === 'number') {
-        clock.seekTimeS(firstMediaTimeS);
-      } else {
-        clock.seek(targetFrame);
-      }
-      clock.playSync(false, firstDisplayMs);
-      onResumeUi?.();
-      startRvfc();
       return;
     }
 
@@ -239,19 +259,22 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     const video = getVideo();
     if (video) {
       video.pause();
-      if (video.src && Math.abs(video.currentTime - targetTimeS) > 0.0005) {
-        video.addEventListener(
-          'seeked',
-          () => {
-            drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
-          },
-          { once: true }
-        );
-        video.currentTime = targetTimeS;
-      } else if (video.src) {
-        drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
+      if (video.src) {
+        drawVideoFrameToCanvas(video, targetFrame, targetTimeS);
+        if (Math.abs(video.currentTime - targetTimeS) > 0.0005) {
+          video.addEventListener(
+            'seeked',
+            () => {
+              drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
+            },
+            { once: true }
+          );
+          video.currentTime = targetTimeS;
+        }
       }
     }
+    pendingResumeStart = false;
+    cancelFirstResumeFrame();
     stopRvfc();
     onPauseUi?.();
   };
@@ -273,6 +296,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const video = getVideo();
       if (video && video.src) {
         video.currentTime = frozenFrame / fps;
+        armFirstResumeFrame(video);
       }
     }
   };
@@ -316,6 +340,8 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
 
     dispose(): void {
       disposed = true;
+      pendingResumeStart = false;
+      cancelFirstResumeFrame();
       stopRvfc();
       unsubClock();
       if (typeof document !== 'undefined') {

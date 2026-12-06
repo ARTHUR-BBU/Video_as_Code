@@ -62,6 +62,7 @@ export async function runM13GateMasterSuite(): Promise<M13GateMasterSummary> {
     c1.metrics?.solidColorRejected === true &&
     c2.metrics?.freezeF299Rejected === true &&
     c2.metrics?.freezeF301Rejected === true &&
+    c2.metrics?.frozenWrongPixelsRejected === true &&
     c2.metrics?.overshootErrorRejected === true;
 
   const masterSummary: M13GateMasterSummary = {
