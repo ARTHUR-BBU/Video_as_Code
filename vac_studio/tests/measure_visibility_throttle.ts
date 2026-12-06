@@ -117,7 +117,13 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
 
       // Start 60fps dual-stream playback at F300 (5.0s)
       await harness.evaluate(`window.__VAC_START_PLAYBACK_AT_FRAME__(${FREEZE_TARGET_FRAME})`, true, 10000);
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 16));
+
+      // Real Chrome CDP background visibility transition (window minimize + tab switch triggers native document.hidden=true in --headless=new)
+      await harness.setWindowState('minimized');
+      await harness.waitForCondition(`document.hidden === true`, 2000, 10);
+      const bgTabId = await harness.createTab('about:blank');
+      await harness.activateTab(bgTabId);
 
       const beforeHidden = await harness.evaluate<{ sampleCount: number; frame: number }>(
         `({
@@ -125,10 +131,6 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
           frame: Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__())
         })`
       );
-
-      // Real Chrome CDP background tab switch
-      const bgTabId = await harness.createTab('about:blank');
-      await harness.activateTab(bgTabId);
 
       // Sample mid-hidden state after 300ms, then wait remaining 2700ms (total 3000ms hidden)
       await new Promise((r) => setTimeout(r, 300));
@@ -161,10 +163,11 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
           ? endHidden.sampleCount - beforeHidden.sampleCount
           : -1;
 
-      // Switch back to Studio tab (foreground) and close background tab
+      // Switch back to Studio window/tab (foreground) and close background tab
+      await harness.setWindowState('normal');
       await harness.activateTab(harness.targetId);
       await harness.closeTab(bgTabId);
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 150));
 
       // Resume playback and independently sample 60 consecutive rAF frames
       const postSamples = await harness.evaluate<{ visibleEvents: number; errorsMs: number[] }>(

@@ -26,6 +26,7 @@ function resolveChromeBinary(): string {
 
 export interface ChromeCdpOptions {
   enableBackgroundThrottling?: boolean;
+  softwareGl?: boolean;
 }
 
 export class ChromeCdpHarness {
@@ -38,6 +39,9 @@ export class ChromeCdpHarness {
   constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
     this.cdpPort = cdpPort;
     const chromePath = resolveChromeBinary();
+    const useSoftwareGl =
+      options.softwareGl ??
+      (process.platform !== 'win32' || process.env.CI === 'true' || process.env.VAC_CHROME_SOFTWARE_GL === '1');
     const args = [
       '--headless=new',
       `--remote-debugging-port=${cdpPort}`,
@@ -57,13 +61,17 @@ export class ChromeCdpHarness {
       '--disable-default-apps',
       '--mute-audio',
       '--autoplay-policy=no-user-gesture-required',
-      '--enable-gpu-rasterization',
-      '--enable-zero-copy',
-      '--ignore-gpu-blocklist',
-      '--use-gl=angle',
-      ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),
-      '--in-process-gpu',
-      '--run-all-compositor-stages-before-draw',
+      ...(useSoftwareGl
+        ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
+        : [
+            '--enable-gpu-rasterization',
+            '--enable-zero-copy',
+            '--ignore-gpu-blocklist',
+            '--use-gl=angle',
+            ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),
+            '--in-process-gpu',
+            '--run-all-compositor-stages-before-draw'
+          ]),
       '--window-size=1920,1080',
       'about:blank'
     ];
@@ -167,6 +175,15 @@ export class ChromeCdpHarness {
 
   async closeTab(targetId: string): Promise<void> {
     await this.send('Target.closeTarget', { targetId });
+  }
+
+  async setWindowState(windowState: 'normal' | 'minimized' | 'maximized' | 'fullscreen'): Promise<void> {
+    const win = await this.send('Browser.getWindowForTarget', { targetId: this.targetId });
+    if (!win?.windowId) throw new Error('CDP_WINDOW_FOR_TARGET_FAILED: missing windowId');
+    await this.send('Browser.setWindowBounds', {
+      windowId: win.windowId,
+      bounds: { windowState }
+    });
   }
 
   async waitForCondition(expression: string, timeoutMs = 8000, pollIntervalMs = 50): Promise<void> {

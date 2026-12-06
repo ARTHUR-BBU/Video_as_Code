@@ -21,6 +21,8 @@ import { HyperFramesHost } from './components/stage/HyperFramesHost';
 import { DiffOverlayBadge } from './components/stage/DiffOverlayBadge';
 import { RigidTimeline } from './components/timeline/RigidTimeline';
 import { WebAudioMasterClock } from './audio/WebAudioMasterClock';
+import { createScrubDiffController } from './sync/scrubDiffController';
+import { createVisibilityGuard } from './sync/visibilityGuard';
 
 const RemotionHost = lazy(() =>
   import('./components/stage/RemotionHost').then((m) => ({ default: m.RemotionHost }))
@@ -54,12 +56,50 @@ export function App() {
   const [showSafeGuides, setShowSafeGuides] = useState(true);
   const [timelineZoom, setTimelineZoom] = useState(100);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
+  const refDiffCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Initialize Web Audio Master Clock with hardware/quantum fallback
   useEffect(() => {
     const clock = new WebAudioMasterClock(fps, totalFrames);
     audioClockRef.current = clock;
     clock.init();
+
+    const seekRemotionDirect = (frame: number) => {
+      if (typeof (window as any).__VAC_REMOTION_SEEK_DIRECT__ === 'function') {
+        (window as any).__VAC_REMOTION_SEEK_DIRECT__(frame);
+      }
+      if (typeof (window as any).__VAC_SET_PLAYHEAD_FRAME__ === 'function') {
+        (window as any).__VAC_SET_PLAYHEAD_FRAME__(frame);
+      }
+    };
+
+    const scrubCtrl = createScrubDiffController({
+      fps,
+      totalFrames,
+      getCanvas: () => refDiffCanvasRef.current,
+      seekClock: (frame) => clock.seek(frame),
+      seekRemotion: seekRemotionDirect,
+      setClockTotalFrames: (n) => clock.setTotalFrames(n)
+    });
+
+    const visGuard = createVisibilityGuard({
+      clock,
+      seekRemotion: seekRemotionDirect,
+      onPauseUi: () => setIsPlaying(false),
+      onResumeUi: () => setIsPlaying(true)
+    });
+
+    (window as any).__VAC_GET_MASTER_CLOCK_TIME_S__ = () => clock.getCurrentTime();
+    (window as any).__VAC_GET_MASTER_CLOCK_STATE__ = () => clock.getState();
+    (window as any).__VAC_SELECT_DIFF_ASSET__ = (assetId: string, nFrames: number, assetFps = 60) => {
+      scrubCtrl.selectAsset(assetId, nFrames, assetFps);
+    };
+    (window as any).__VAC_SCRUB_TO_FRAME__ = (frame: number) => {
+      scrubCtrl.scrubTo(frame);
+    };
+    (window as any).__VAC_START_PLAYBACK_AT_FRAME__ = (frame: number) => visGuard.startPlaybackAtFrame(frame);
+    (window as any).__VAC_RESUME_PLAYBACK__ = () => visGuard.resumePlayback();
+
     const unsub = clock.subscribe((frame) => {
       // 1. Direct imperative playhead canvas update (0ms GPU draw, 0 React re-renders)
       if (typeof (window as any).__VAC_SET_PLAYHEAD_FRAME__ === 'function') {
@@ -78,6 +118,7 @@ export function App() {
     });
     return () => {
       unsub();
+      visGuard.dispose();
       clock.dispose();
     };
   }, [fps, totalFrames]);
@@ -948,6 +989,23 @@ export function App() {
         }}
         onSeek={handleSeek}
         audioClock={audioClockRef.current}
+      />
+
+      {/* M1.3 Reference Diff & Optical Barcode Canvas (TC-SYNC-02) */}
+      <canvas
+        id="vac-ref-diff-canvas"
+        ref={refDiffCanvasRef}
+        width={320}
+        height={180}
+        style={{
+          position: 'fixed',
+          width: 320,
+          height: 180,
+          opacity: 0.001,
+          pointerEvents: 'none',
+          left: 0,
+          top: 0
+        }}
       />
     </div>
   );

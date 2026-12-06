@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-SYNC-02",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)",
-  "evaluatedAt": "2026-12-06T03:04:15.614Z",
+  "evaluatedAt": "2026-12-06T04:25:51.061Z",
   "readbackChannel": "CDP_CANVAS_OPTICAL_BARCODE_AND_REMOTION_REF",
   "targetFrame": 450,
   "expectedTimeS": 7.5,
@@ -15,16 +15,20 @@
     450
   ],
   "metrics": {
-    "opticalDecodedFrame": -1,
-    "remotionViewportFrame": -1,
-    "clockDeltaMs": -1,
-    "audioClockDeltaMs": -1,
-    "ptsDeltaMs": -1,
-    "opticalTimecode": "",
-    "canvasPixelSha256": "",
-    "deterministicRepeatShaMatch": false,
-    "zeroResidualVerified": false
+    "opticalDecodedFrame": 450,
+    "remotionViewportFrame": 450,
+    "clockDeltaMs": 0,
+    "audioClockDeltaMs": 0,
+    "ptsDeltaMs": 0,
+    "opticalTimecode": "00:00:07:30",
+    "canvasPixelSha256": "0cc6b0fee16a00b68e239f7f2ef70ff204efdab83eeb9faa6422270dfd187363",
+    "deterministicRepeatShaMatch": true,
+    "zeroResidualVerified": true,
+    "randomSampleCount": 100,
+    "crossAssetCount": 3,
+    "maxOpticalFrameDelta": 0,
+    "maxClockDeltaMs": 0,
+    "staleResidualViolations": 0
   },
-  "verdict": "FAILED",
-  "failureReason": "SKELETON_AUDIT_MODE: M1.3 scrubDiffController (src/sync/scrubDiffController.ts) not yet implemented"
+  "verdict": "PASSED"
 }

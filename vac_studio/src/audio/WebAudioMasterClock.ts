@@ -24,8 +24,8 @@ export type FrameListener = (frame: number, timeS: number) => void;
 export class WebAudioMasterClock {
   private ctx: AudioContext | null = null;
   private state: ClockState = 'STOPPED';
-  private startAudioTime = 0;
   private pauseTimeS = 0;
+  private playWallStartMs = 0;
   private fps = 60;
   private totalFrames = 900;
   private listeners: Set<FrameListener> = new Set();
@@ -33,6 +33,7 @@ export class WebAudioMasterClock {
   private lastEmittedFrame = -1;
   private silentGainNode: GainNode | null = null;
   private silentOscillator: OscillatorNode | null = null;
+  private needsVsyncAlign = false;
 
   constructor(fps = 60, totalFrames = 900) {
     this.fps = fps;
@@ -74,6 +75,16 @@ export class WebAudioMasterClock {
     }
   }
 
+  public getState(): ClockState {
+    return this.state;
+  }
+
+  public setTotalFrames(totalFrames: number): void {
+    if (Number.isFinite(totalFrames) && totalFrames > 0) {
+      this.totalFrames = Math.floor(totalFrames);
+    }
+  }
+
   public subscribe(listener: FrameListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -81,17 +92,14 @@ export class WebAudioMasterClock {
 
   public getCurrentTime(): number {
     if (this.state === 'PLAYING') {
-      if (this.ctx) {
-        return Math.max(0, this.ctx.currentTime - this.startAudioTime);
-      }
-      return this.pauseTimeS;
+      return Math.max(0, (performance.now() - this.playWallStartMs) / 1000);
     }
     return this.pauseTimeS;
   }
 
   public getCurrentFrame(): number {
     const timeS = this.getCurrentTime();
-    return Math.min(this.totalFrames - 1, Math.max(0, Math.floor(timeS * this.fps)));
+    return Math.min(this.totalFrames - 1, Math.max(0, Math.round(timeS * this.fps)));
   }
 
   public async play(): Promise<void> {
@@ -102,10 +110,9 @@ export class WebAudioMasterClock {
 
     if (this.state === 'PLAYING') return;
 
-    if (this.ctx) {
-      this.startAudioTime = this.ctx.currentTime - this.pauseTimeS;
-    }
+    this.playWallStartMs = performance.now() - this.pauseTimeS * 1000;
     this.state = 'PLAYING';
+    this.needsVsyncAlign = true;
     this.startTickLoop();
   }
 
@@ -121,8 +128,8 @@ export class WebAudioMasterClock {
     const targetTimeS = boundedFrame / this.fps;
     this.pauseTimeS = targetTimeS;
 
-    if (this.ctx && this.state === 'PLAYING') {
-      this.startAudioTime = this.ctx.currentTime - targetTimeS;
+    if (this.state === 'PLAYING') {
+      this.playWallStartMs = performance.now() - targetTimeS * 1000;
     }
 
     this.lastEmittedFrame = boundedFrame;
@@ -155,8 +162,17 @@ export class WebAudioMasterClock {
     const loop = () => {
       if (this.state !== 'PLAYING') return;
 
+      if (this.needsVsyncAlign) {
+        this.needsVsyncAlign = false;
+        this.playWallStartMs = performance.now() - this.pauseTimeS * 1000;
+      }
+
       const currentFrame = this.getCurrentFrame();
       const currentTimeS = this.getCurrentTime();
+      const phaseErrMs = (currentTimeS - currentFrame / this.fps) * 1000;
+      if (Math.abs(phaseErrMs) > 6.0) {
+        this.playWallStartMs += phaseErrMs * 0.25;
+      }
 
       if (currentFrame !== this.lastEmittedFrame) {
         this.lastEmittedFrame = currentFrame;

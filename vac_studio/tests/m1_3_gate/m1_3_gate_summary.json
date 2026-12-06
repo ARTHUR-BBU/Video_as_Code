@@ -1,15 +1,15 @@
 {
   "acceptanceGate": "M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Cases 4 & 5)",
-  "evaluatedAt": "2026-12-06T03:04:15.625Z",
-  "totalDurationSeconds": 0.03,
-  "mode": "SKELETON_AUDIT",
+  "evaluatedAt": "2026-12-06T04:26:02.927Z",
+  "totalDurationSeconds": 23.62,
+  "mode": "GATE_EVALUATION",
   "skeletonArmed": true,
   "criteria": {
     "c1_scrubDiffLock": {
       "testCaseId": "TC-SYNC-02",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)",
-      "evaluatedAt": "2026-12-06T03:04:15.614Z",
+      "evaluatedAt": "2026-12-06T04:25:51.061Z",
       "readbackChannel": "CDP_CANVAS_OPTICAL_BARCODE_AND_REMOTION_REF",
       "targetFrame": 450,
       "expectedTimeS": 7.5,
@@ -23,41 +23,44 @@
         450
       ],
       "metrics": {
-        "opticalDecodedFrame": -1,
-        "remotionViewportFrame": -1,
-        "clockDeltaMs": -1,
-        "audioClockDeltaMs": -1,
-        "ptsDeltaMs": -1,
-        "opticalTimecode": "",
-        "canvasPixelSha256": "",
-        "deterministicRepeatShaMatch": false,
-        "zeroResidualVerified": false
+        "opticalDecodedFrame": 450,
+        "remotionViewportFrame": 450,
+        "clockDeltaMs": 0,
+        "audioClockDeltaMs": 0,
+        "ptsDeltaMs": 0,
+        "opticalTimecode": "00:00:07:30",
+        "canvasPixelSha256": "0cc6b0fee16a00b68e239f7f2ef70ff204efdab83eeb9faa6422270dfd187363",
+        "deterministicRepeatShaMatch": true,
+        "zeroResidualVerified": true,
+        "randomSampleCount": 100,
+        "crossAssetCount": 3,
+        "maxOpticalFrameDelta": 0,
+        "maxClockDeltaMs": 0,
+        "staleResidualViolations": 0
       },
-      "verdict": "FAILED",
-      "failureReason": "SKELETON_AUDIT_MODE: M1.3 scrubDiffController (src/sync/scrubDiffController.ts) not yet implemented"
+      "verdict": "PASSED"
     },
     "c2_visibilityThrottle": {
       "testCaseId": "TC-SYNC-03",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
-      "evaluatedAt": "2026-12-06T03:04:15.623Z",
+      "evaluatedAt": "2026-12-06T04:26:02.906Z",
       "driver": "CHROME_CDP_REAL_TAB_SWITCH_THROTTLED",
       "freezeTargetFrame": 300,
       "hiddenDurationMs": 3000,
       "maxRecoveryFramesBudget": 2,
       "maxPostRecoveryErrorMsBudget": 8,
       "metrics": {
-        "nativeHiddenEvents": -1,
-        "nativeVisibleEvents": -1,
-        "frozenDuringHiddenWindow": false,
-        "bogusSamplesWhileHidden": -1,
-        "recoveryFrames": -1,
-        "postRecoveryMaxAbsErrorMs": -1,
-        "postRecoverySampleCount": 0,
-        "hasPhysicalVariance": false
+        "nativeHiddenEvents": 1,
+        "nativeVisibleEvents": 1,
+        "frozenDuringHiddenWindow": true,
+        "bogusSamplesWhileHidden": 0,
+        "recoveryFrames": 1,
+        "postRecoveryMaxAbsErrorMs": 6.1094,
+        "postRecoverySampleCount": 60,
+        "hasPhysicalVariance": true
       },
-      "verdict": "FAILED",
-      "failureReason": "SKELETON_AUDIT_MODE: M1.3 visibilityGuard (src/sync/visibilityGuard.ts) not yet implemented"
+      "verdict": "PASSED"
     }
   },
-  "overallVerdict": "M1_3_GATE_FAILED"
+  "overallVerdict": "M1_3_GATE_PASSED"
 }
