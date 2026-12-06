@@ -43,13 +43,12 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
   const playbackStartTimeRef = useRef<number>(0);
   const lastRecordedFrameRef = useRef<number>(-1);
 
-  // Synchronize play/pause
+  // Synchronize play/pause telemetry without competing player.play() (WebAudioMasterClock drives seekTo)
   useEffect(() => {
     if (!playerRef.current) return;
     if (isPlaying) {
       playbackStartTimeRef.current = performance.now();
       lastTimeRef.current = performance.now();
-      playerRef.current.play();
     } else {
       playerRef.current.pause();
     }

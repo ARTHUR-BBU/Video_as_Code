@@ -85,14 +85,28 @@ export class WebAudioMasterClock {
     }
   }
 
+  public setFps(fps: number): void {
+    if (Number.isFinite(fps) && fps > 0) {
+      this.fps = fps;
+    }
+  }
+
+  public getFps(): number {
+    return this.fps;
+  }
+
   public subscribe(listener: FrameListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
   public getCurrentTime(): number {
+    return this.getCurrentTimeAt(performance.now());
+  }
+
+  public getCurrentTimeAt(nowMs: number): number {
     if (this.state === 'PLAYING') {
-      return Math.max(0, (performance.now() - this.playWallStartMs) / 1000);
+      return Math.max(0, (nowMs - this.playWallStartMs) / 1000);
     }
     return this.pauseTimeS;
   }
@@ -123,17 +137,34 @@ export class WebAudioMasterClock {
     this.stopTickLoop();
   }
 
+  public playSync(alignVsync = true): void {
+    if (this.state === 'PLAYING') return;
+    this.playWallStartMs = performance.now() - this.pauseTimeS * 1000;
+    this.state = 'PLAYING';
+    this.needsVsyncAlign = alignVsync;
+    this.startTickLoop();
+  }
+
   public seek(frame: number): void {
     const boundedFrame = Math.max(0, Math.min(this.totalFrames - 1, frame));
     const targetTimeS = boundedFrame / this.fps;
-    this.pauseTimeS = targetTimeS;
+    this.seekTimeS(targetTimeS, boundedFrame);
+  }
+
+  public seekTimeS(targetTimeS: number, explicitFrame?: number, nowMs?: number): void {
+    const clampedTimeS = Math.max(0, targetTimeS);
+    const boundedFrame =
+      typeof explicitFrame === 'number'
+        ? explicitFrame
+        : Math.min(this.totalFrames - 1, Math.max(0, Math.round(clampedTimeS * this.fps)));
+    this.pauseTimeS = clampedTimeS;
 
     if (this.state === 'PLAYING') {
-      this.playWallStartMs = performance.now() - targetTimeS * 1000;
+      this.playWallStartMs = (nowMs ?? performance.now()) - clampedTimeS * 1000;
     }
 
     this.lastEmittedFrame = boundedFrame;
-    this.emit(boundedFrame, targetTimeS);
+    this.emit(boundedFrame, clampedTimeS);
   }
 
   public getTelemetry(): ClockTelemetry {
@@ -169,10 +200,6 @@ export class WebAudioMasterClock {
 
       const currentFrame = this.getCurrentFrame();
       const currentTimeS = this.getCurrentTime();
-      const phaseErrMs = (currentTimeS - currentFrame / this.fps) * 1000;
-      if (Math.abs(phaseErrMs) > 6.0) {
-        this.playWallStartMs += phaseErrMs * 0.25;
-      }
 
       if (currentFrame !== this.lastEmittedFrame) {
         this.lastEmittedFrame = currentFrame;

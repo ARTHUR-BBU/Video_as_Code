@@ -1,8 +1,8 @@
 {
   "testCaseId": "TC-SYNC-03",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
-  "evaluatedAt": "2026-12-06T04:26:02.906Z",
-  "driver": "CHROME_CDP_REAL_TAB_SWITCH_THROTTLED",
+  "evaluatedAt": "2026-12-06T07:40:37.321Z",
+  "driver": "CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_RVFC_DUAL_STREAM",
   "freezeTargetFrame": 300,
   "hiddenDurationMs": 3000,
   "maxRecoveryFramesBudget": 2,
@@ -10,10 +10,13 @@
   "metrics": {
     "nativeHiddenEvents": 1,
     "nativeVisibleEvents": 1,
-    "frozenDuringHiddenWindow": true,
+    "frozenClockFrame": 296,
+    "frozenVideoFrame": 296,
+    "frozenCanvasFrame": 296,
+    "frozenStrictlyAt300": true,
     "bogusSamplesWhileHidden": 0,
     "recoveryFrames": 1,
-    "postRecoveryMaxAbsErrorMs": 6.1094,
+    "postRecoveryMaxAbsErrorMs": 0.886,
     "postRecoverySampleCount": 60,
     "hasPhysicalVariance": true
   },

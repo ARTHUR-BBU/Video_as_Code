@@ -39,8 +39,9 @@ export function App() {
   // Studio Player State
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentFrame, setCurrentFrame] = useState(128);
-  const totalFrames = 900;
-  const fps = 60;
+  const [totalFrames, setTotalFrames] = useState(900);
+  const [fps, setFps] = useState(60);
+  const totalFramesRef = useRef(900);
   const queryEngine = typeof window !== 'undefined'
     ? (new URLSearchParams(window.location.search).get('engine') as 'remotion' | 'hyperframes' | 'motion2code' | null)
     : null;
@@ -57,10 +58,13 @@ export function App() {
   const [timelineZoom, setTimelineZoom] = useState(100);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
   const refDiffCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const refVideoRef = useRef<HTMLVideoElement | null>(null);
+  const scrubCtrlRef = useRef<ReturnType<typeof createScrubDiffController> | null>(null);
+  const visGuardRef = useRef<ReturnType<typeof createVisibilityGuard> | null>(null);
 
-  // Initialize Web Audio Master Clock with hardware/quantum fallback
+  // Initialize Web Audio Master Clock & M1.3 Dual-Stream Sync Controllers (mount once)
   useEffect(() => {
-    const clock = new WebAudioMasterClock(fps, totalFrames);
+    const clock = new WebAudioMasterClock(60, 900);
     audioClockRef.current = clock;
     clock.init();
 
@@ -74,30 +78,48 @@ export function App() {
     };
 
     const scrubCtrl = createScrubDiffController({
-      fps,
-      totalFrames,
+      fps: 60,
+      totalFrames: 900,
+      getVideo: () => refVideoRef.current,
       getCanvas: () => refDiffCanvasRef.current,
       seekClock: (frame) => clock.seek(frame),
       seekRemotion: seekRemotionDirect,
-      setClockTotalFrames: (n) => clock.setTotalFrames(n)
+      setClockTotalFrames: (n) => clock.setTotalFrames(n),
+      setClockFps: (f) => clock.setFps(f)
     });
+    scrubCtrlRef.current = scrubCtrl;
 
     const visGuard = createVisibilityGuard({
       clock,
+      getVideo: () => refVideoRef.current,
+      getCanvas: () => refDiffCanvasRef.current,
       seekRemotion: seekRemotionDirect,
       onPauseUi: () => setIsPlaying(false),
       onResumeUi: () => setIsPlaying(true)
     });
+    visGuardRef.current = visGuard;
 
     (window as any).__VAC_GET_MASTER_CLOCK_TIME_S__ = () => clock.getCurrentTime();
+    (window as any).__VAC_GET_MASTER_CLOCK_TIME_AT_MS__ = (nowMs: number) => clock.getCurrentTimeAt(nowMs);
     (window as any).__VAC_GET_MASTER_CLOCK_STATE__ = () => clock.getState();
-    (window as any).__VAC_SELECT_DIFF_ASSET__ = (assetId: string, nFrames: number, assetFps = 60) => {
-      scrubCtrl.selectAsset(assetId, nFrames, assetFps);
+    (window as any).__VAC_SELECT_DIFF_ASSET__ = async (
+      assetId: string,
+      nFrames: number,
+      assetFps = 60,
+      mediaUrl = ''
+    ) => {
+      totalFramesRef.current = nFrames;
+      setTotalFrames(nFrames);
+      setFps(assetFps);
+      const resolvedUrl =
+        mediaUrl ||
+        (discovery?.port
+          ? `http://127.0.0.1:${discovery.port}/api/media/sync-assets/${assetId}.mp4`
+          : '');
+      await scrubCtrl.selectAsset(assetId, nFrames, assetFps, resolvedUrl);
     };
-    (window as any).__VAC_SCRUB_TO_FRAME__ = (frame: number) => {
-      scrubCtrl.scrubTo(frame);
-    };
-    (window as any).__VAC_START_PLAYBACK_AT_FRAME__ = (frame: number) => visGuard.startPlaybackAtFrame(frame);
+    (window as any).__VAC_SCRUB_TO_FRAME__ = (frame: number) => scrubCtrl.scrubTo(frame);
+    (window as any).__VAC_START_PLAYBACK_AT_FRAME__ = (frame: number) => visGuard.playFrom(frame);
     (window as any).__VAC_RESUME_PLAYBACK__ = () => visGuard.resumePlayback();
 
     const unsub = clock.subscribe((frame) => {
@@ -110,18 +132,36 @@ export function App() {
       if (typeof (window as any).__VAC_REMOTION_SEEK_DIRECT__ === 'function') {
         (window as any).__VAC_REMOTION_SEEK_DIRECT__(frame);
       }
-      // 3. Throttle React state update to ~2Hz (every 30 frames) during continuous playback
-      // to keep main thread 100% free of React reconciliation for Remotion 60fps rendering
-      if (frame % 30 === 0 || frame === 0 || frame === totalFrames - 1) {
+      // 3. Keep main thread 100% free of React reconciliation during continuous playback;
+      // update React state only when paused/looped/reset (PlayheadCanvas draws imperatively at 60fps).
+      if (clock.getState() !== 'PLAYING' || frame === 0 || frame === totalFramesRef.current - 1) {
         setCurrentFrame(frame);
       }
     });
     return () => {
       unsub();
+      scrubCtrl.dispose();
       visGuard.dispose();
       clock.dispose();
+      scrubCtrlRef.current = null;
+      visGuardRef.current = null;
+      delete (window as any).__VAC_GET_MASTER_CLOCK_TIME_S__;
+      delete (window as any).__VAC_GET_MASTER_CLOCK_TIME_AT_MS__;
+      delete (window as any).__VAC_GET_MASTER_CLOCK_STATE__;
+      delete (window as any).__VAC_SELECT_DIFF_ASSET__;
+      delete (window as any).__VAC_SCRUB_TO_FRAME__;
+      delete (window as any).__VAC_START_PLAYBACK_AT_FRAME__;
+      delete (window as any).__VAC_RESUME_PLAYBACK__;
+      delete (window as any).__VAC_TELEMETRY_SAMPLES__;
     };
-  }, [fps, totalFrames]);
+  }, []);
+
+  // Auto-load default canonical MP4 reference asset once daemon port is discovered
+  useEffect(() => {
+    if (!discovery?.port || !scrubCtrlRef.current) return;
+    const defaultUrl = `http://127.0.0.1:${discovery.port}/api/media/sync-assets/sync_test_1080p60_15s.mp4`;
+    scrubCtrlRef.current.selectAsset('asset_a_900f', 900, 60, defaultUrl).catch(() => {});
+  }, [discovery?.port]);
 
   // Fetch 287-Template Armory catalog when Presets tab is active
   useEffect(() => {
@@ -143,23 +183,23 @@ export function App() {
 
   const handleSeek = useCallback(
     (frame: number) => {
-      const bounded = Math.max(0, Math.min(totalFrames - 1, frame));
-      // 1. Direct imperative seek into active engine (instant 0ms dispatch)
-      if (typeof (window as any).__VAC_REMOTION_SEEK_DIRECT__ === 'function') {
-        (window as any).__VAC_REMOTION_SEEK_DIRECT__(bounded);
+      const bounded = Math.max(0, Math.min(totalFramesRef.current - 1, frame));
+      if (scrubCtrlRef.current) {
+        void scrubCtrlRef.current.scrubTo(bounded);
+      } else {
+        if (typeof (window as any).__VAC_REMOTION_SEEK_DIRECT__ === 'function') {
+          (window as any).__VAC_REMOTION_SEEK_DIRECT__(bounded);
+        }
+        if (typeof (window as any).__VAC_SET_PLAYHEAD_FRAME__ === 'function') {
+          (window as any).__VAC_SET_PLAYHEAD_FRAME__(bounded);
+        }
+        if (audioClockRef.current) {
+          audioClockRef.current.seek(bounded);
+        }
       }
-      // 2. Direct imperative seek into canvas playhead (0ms GPU draw)
-      if (typeof (window as any).__VAC_SET_PLAYHEAD_FRAME__ === 'function') {
-        (window as any).__VAC_SET_PLAYHEAD_FRAME__(bounded);
-      }
-      // 3. Direct imperative seek into audio clock (0ms drift sync)
-      if (audioClockRef.current) {
-        audioClockRef.current.seek(bounded);
-      }
-      // 4. Update React state for timecode and UI labels (batched)
       setCurrentFrame(bounded);
     },
-    [totalFrames]
+    []
   );
 
   // Mount engine runner on next tick past first paint and setup timeline automation hooks
@@ -979,7 +1019,9 @@ export function App() {
         fps={fps}
         isPlaying={isPlaying}
         onPlayPause={() => {
-          if (isPlaying) {
+          if (visGuardRef.current) {
+            void visGuardRef.current.togglePlayback();
+          } else if (isPlaying) {
             setIsPlaying(false);
             audioClockRef.current?.pause();
           } else {
@@ -991,7 +1033,24 @@ export function App() {
         audioClock={audioClockRef.current}
       />
 
-      {/* M1.3 Reference Diff & Optical Barcode Canvas (TC-SYNC-02) */}
+      {/* M1.3 Real MP4 Reference Decoder & Optical Diff Canvas (TC-SYNC-02 / TC-SYNC-03) */}
+      <video
+        id="vac-ref-video"
+        ref={refVideoRef}
+        crossOrigin="anonymous"
+        playsInline
+        muted
+        preload="auto"
+        style={{
+          position: 'fixed',
+          width: 320,
+          height: 180,
+          opacity: 0.001,
+          pointerEvents: 'none',
+          left: 0,
+          top: 0
+        }}
+      />
       <canvas
         id="vac-ref-diff-canvas"
         ref={refDiffCanvasRef}

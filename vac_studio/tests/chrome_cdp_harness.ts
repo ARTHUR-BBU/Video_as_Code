@@ -34,6 +34,7 @@ export class ChromeCdpHarness {
   public ws: WebSocket | null = null;
   public cdpPort: number;
   public targetId = '';
+  private windowId: number | null = null;
   private msgId = 1;
 
   constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
@@ -59,7 +60,8 @@ export class ChromeCdpHarness {
       '--disable-extensions',
       '--disable-sync',
       '--disable-default-apps',
-      '--mute-audio',
+      ...(options.enableBackgroundThrottling ? [] : ['--mute-audio']),
+      '--enable-features=AudioContextKeepAlive',
       '--autoplay-policy=no-user-gesture-required',
       ...(useSoftwareGl
         ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
@@ -178,10 +180,13 @@ export class ChromeCdpHarness {
   }
 
   async setWindowState(windowState: 'normal' | 'minimized' | 'maximized' | 'fullscreen'): Promise<void> {
-    const win = await this.send('Browser.getWindowForTarget', { targetId: this.targetId });
-    if (!win?.windowId) throw new Error('CDP_WINDOW_FOR_TARGET_FAILED: missing windowId');
+    if (this.windowId === null) {
+      const win = await this.send('Browser.getWindowForTarget', { targetId: this.targetId });
+      if (!win?.windowId) throw new Error('CDP_WINDOW_FOR_TARGET_FAILED: missing windowId');
+      this.windowId = win.windowId;
+    }
     await this.send('Browser.setWindowBounds', {
-      windowId: win.windowId,
+      windowId: this.windowId,
       bounds: { windowState }
     });
   }

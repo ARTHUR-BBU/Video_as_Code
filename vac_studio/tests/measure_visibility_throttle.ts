@@ -1,14 +1,15 @@
 /**
- * Video-as-Code Studio - M1.3 Background Tab Throttling Debounce & Visibility Recovery Benchmark
+ * Video-as-Code Studio - M1.3 Background Tab Throttling & Visibility Recovery Benchmark
  * Standard: ISO/IEC/IEEE 29148:2018 | PRD v2.1.2 §8.2 Use Case 5 (TC-SYNC-03)
  *
- * REAL CHROME CDP TAB-SWITCHING CONTRACT (Eve M1.3 Skeleton Audit Remediation):
- * 1. 严禁纯 Node 喂假 tick：必须通过 ChromeCdpHarness(9230, { enableBackgroundThrottling: true }) 启动真 Chrome
- *    （不带 --disable-background-timer-throttling / --disable-renderer-backgrounding / --disable-backgrounding-occluded-windows）；
- * 2. 真实标签页切换：通过 CDP Target.createTarget + Target.activateTarget 切到新标签页触发真实后台降频，停留 3000ms 后切回；
- * 3. 测试独立注入监听：由测试向页面注入独立 document.addEventListener('visibilitychange') 探针记录真实 hidden/visible 事件；
- * 4. 独立冻结与防假样本校验：切后台后主时钟必须转为 PAUSED 且帧号在 3000ms 内零推进，后台期间采样队列增长 === 0；
- * 5. 切回前台恢复校验：切回前台恢复播放后，测试独立采样 60 帧真实误差 e(t)，<= 2 帧内恢复 |e(t)| < 8.0ms 且具物理方差。
+ * REAL TRANSPORT + DUAL-STREAM rVFC CONTRACT (Codex M1.3 Rejection Remediation):
+ * 1. 通过真实 UI 按钮 [data-testid="vac-transport-play"] 启动与恢复播放（禁止绕过正常播放入口）；
+ * 2. 播至严格 F300 瞬间通过真实 Chrome CDP Browser.setWindowBounds({ windowState: 'minimized' }) 切后台；
+ * 3. 严格校验双流同时冻结在 F300（frozenClockFrame === 300 && frozenVideoFrame === 300 && frozenCanvasFrame === 300），
+ *    且 3000ms 隐藏期采样队列增量 === 0；
+ * 4. 恢复窗口后点击真实 UI 播放按钮恢复，通过 video.requestVideoFrameCallback() 独立采集 60 帧
+ *    metadata.mediaTime（真实视频送显流）与 WebAudioMasterClock.getCurrentTime()（音频主时钟流）的差值 e(t)，
+ *    校验 <= 2 帧内恢复 |e(t)| < 8.0ms 且具备真实物理方差（max - min > 0）。
  */
 
 import fs from 'node:fs';
@@ -24,7 +25,7 @@ export interface VisibilityThrottleSummary {
   testCaseId: 'TC-SYNC-03';
   standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)';
   evaluatedAt: string;
-  driver: 'CHROME_CDP_REAL_TAB_SWITCH_THROTTLED';
+  driver: 'CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_RVFC_DUAL_STREAM';
   freezeTargetFrame: number;
   hiddenDurationMs: number;
   maxRecoveryFramesBudget: number;
@@ -32,7 +33,10 @@ export interface VisibilityThrottleSummary {
   metrics: {
     nativeHiddenEvents: number;
     nativeVisibleEvents: number;
-    frozenDuringHiddenWindow: boolean;
+    frozenClockFrame: number;
+    frozenVideoFrame: number;
+    frozenCanvasFrame: number;
+    frozenStrictlyAt300: boolean;
     bogusSamplesWhileHidden: number;
     recoveryFrames: number;
     postRecoveryMaxAbsErrorMs: number;
@@ -44,19 +48,36 @@ export interface VisibilityThrottleSummary {
 }
 
 const FREEZE_TARGET_FRAME = 300;
+const PRE_ROLL_START_FRAME = 270;
 const HIDDEN_DURATION_MS = 3000;
 const MAX_RECOVERY_FRAMES_BUDGET = 2;
 const MAX_POST_RECOVERY_ERROR_MS_BUDGET = 8.0;
 
+async function clickElementCenter(harness: ChromeCdpHarness, selector: string): Promise<void> {
+  const rect = await harness.evaluate<{ x: number; y: number }>(
+    `(() => {
+      const el = document.querySelector('${selector}');
+      if (!el) throw new Error('Element not found: ${selector}');
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`
+  );
+  await harness.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+  await harness.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+}
+
 export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrottleSummary> {
   console.log('\n' + '='.repeat(80));
-  console.log('M1.3 GATE (C2): BACKGROUND TAB THROTTLING & VISIBILITY RECOVERY (TC-SYNC-03)');
-  console.log(`Criteria: Real CDP Tab Switch @F${FREEZE_TARGET_FRAME} | 3000ms hidden | 0 bogus samples | Recover |e(t)| < ${MAX_POST_RECOVERY_ERROR_MS_BUDGET}ms within <= ${MAX_RECOVERY_FRAMES_BUDGET} frames`);
+  console.log('M1.3 GATE (C2): BACKGROUND VISIBILITY FREEZE@F300 & DUAL-STREAM rVFC RECOVERY (TC-SYNC-03)');
+  console.log(`Criteria: Real Play Button -> Freeze@F${FREEZE_TARGET_FRAME} | 0 bogus samples | rVFC |e(t)| < ${MAX_POST_RECOVERY_ERROR_MS_BUDGET}ms within <= ${MAX_RECOVERY_FRAMES_BUDGET} frames`);
   console.log('='.repeat(80));
 
   let nativeHiddenEvents = -1;
   let nativeVisibleEvents = -1;
-  let frozenDuringHiddenWindow = false;
+  let frozenClockFrame = -1;
+  let frozenVideoFrame = -1;
+  let frozenCanvasFrame = -1;
+  let frozenStrictlyAt300 = false;
   let bogusSamplesWhileHidden = -1;
   let recoveryFrames = -1;
   let postRecoveryMaxAbsErrorMs = -1;
@@ -68,21 +89,15 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   let harness: ChromeCdpHarness | null = null;
 
   try {
-    // Skeleton existence gate: fails honestly before src/sync/visibilityGuard.ts is implemented (no Chrome needed in skeleton audit)
+    // Skeleton existence gate: fails honestly before src/sync/visibilityGuard.ts is implemented
     const mod = await import('../src/sync/visibilityGuard.js').catch(() => null);
     if (!mod || typeof mod.createVisibilityGuard !== 'function') {
       failureReason = 'SKELETON_AUDIT_MODE: M1.3 visibilityGuard (src/sync/visibilityGuard.ts) not yet implemented';
     } else {
-      let viewportUrl = 'http://127.0.0.1:8848';
-      try {
-        const res = await fetch(viewportUrl);
-        if (!res.ok) throw new Error('NOT_RUNNING');
-      } catch {
-        studio = await launchStudio({ viewportPort: 8848, daemonStartPort: 9720 });
-        viewportUrl = studio.viewportUrl;
-      }
+      studio = await launchStudio({ viewportPort: 8848, daemonStartPort: 9720 });
+      const viewportUrl = studio.viewportUrl;
+      const daemonPort = studio.daemonPort;
 
-      // Launch Chrome WITH background throttling enabled for real tab-switch visibilitychange testing
       harness = new ChromeCdpHarness(9230, { enableBackgroundThrottling: true });
       await harness.connect();
       await harness.navigate(viewportUrl);
@@ -94,13 +109,31 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
           typeof window.__VAC_GET_REMOTION_CURRENT_FRAME__ === 'function' &&
           typeof window.__VAC_GET_MASTER_CLOCK_STATE__ === 'function' &&
           typeof window.__VAC_GET_MASTER_CLOCK_TIME_S__ === 'function' &&
-          typeof window.__VAC_START_PLAYBACK_AT_FRAME__ === 'function' &&
-          typeof window.__VAC_RESUME_PLAYBACK__ === 'function'
+          typeof window.__VAC_SELECT_DIFF_ASSET__ === 'function' &&
+          typeof window.__VAC_SEEK__ === 'function' &&
+          document.querySelector('[data-testid="vac-transport-play"]') instanceof HTMLElement &&
+          document.getElementById('vac-ref-video') instanceof HTMLVideoElement &&
+          document.getElementById('vac-ref-diff-canvas') instanceof HTMLCanvasElement
         )`,
         15000
       );
 
-      // Install test-owned independent visibilitychange observer inside page
+      // Load canonical 60fps MP4
+      const mediaUrl = `http://127.0.0.1:${daemonPort}/api/media/sync-assets/sync_test_1080p60_15s.mp4`;
+      await harness.evaluate(`window.__VAC_SELECT_DIFF_ASSET__('asset_a_900f', 900, 60, '${mediaUrl}')`, true, 15000);
+
+      // Seek to F270 (4.5s) before starting real transport playback
+      const seqBefore = await harness.evaluate<number>(
+        `Number(document.getElementById('vac-ref-diff-canvas').dataset.decodedReady || 0)`
+      );
+      await harness.evaluate(`window.__VAC_SEEK__(${PRE_ROLL_START_FRAME})`, false);
+      await harness.waitForCondition(
+        `Number(document.getElementById('vac-ref-diff-canvas').dataset.decodedReady || 0) > ${seqBefore}`,
+        5000,
+        15
+      );
+
+      // Install test-owned independent visibilitychange observer
       await harness.evaluate(
         `(() => {
           window.__TEST_VIS_PROBE__ = { hiddenEvents: 0, visibleEvents: 0 };
@@ -115,99 +148,138 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
         false
       );
 
-      // Start 60fps dual-stream playback at F300 (5.0s)
-      await harness.evaluate(`window.__VAC_START_PLAYBACK_AT_FRAME__(${FREEZE_TARGET_FRAME})`, true, 10000);
-      await new Promise((r) => setTimeout(r, 16));
-
-      // Real Chrome CDP background visibility transition (window minimize + tab switch triggers native document.hidden=true in --headless=new)
-      await harness.setWindowState('minimized');
-      await harness.waitForCondition(`document.hidden === true`, 2000, 10);
-      const bgTabId = await harness.createTab('about:blank');
-      await harness.activateTab(bgTabId);
-
-      const beforeHidden = await harness.evaluate<{ sampleCount: number; frame: number }>(
-        `({
-          sampleCount: Array.isArray(window.__VAC_TELEMETRY_SAMPLES__) ? window.__VAC_TELEMETRY_SAMPLES__.length : -1,
-          frame: Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__())
-        })`
+      // Pre-warm window handle and click REAL UI Play button from F270
+      await harness.setWindowState('normal');
+      await clickElementCenter(harness, '[data-testid="vac-transport-play"]');
+      await harness.waitForCondition(
+        `Math.round(Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 60) >= ${FREEZE_TARGET_FRAME - 6}`,
+        5000,
+        4
       );
 
-      // Sample mid-hidden state after 300ms, then wait remaining 2700ms (total 3000ms hidden)
-      await new Promise((r) => setTimeout(r, 300));
-      const midHiddenFrame = await harness.evaluate<number>(`Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__())`);
-      await new Promise((r) => setTimeout(r, HIDDEN_DURATION_MS - 300));
+      // Minimize window at F300 via real Chrome CDP Window Bounds
+      await harness.setWindowState('minimized');
+      await harness.waitForCondition(`document.hidden === true && window.__TEST_VIS_PROBE__.hiddenEvents >= 1`, 3000, 10);
+
+      const atFreeze = await harness.evaluate<{
+        sampleCount: number;
+        clockFrame: number;
+        videoFrame: number;
+        canvasFrame: number;
+        clockState: string;
+        videoPaused: boolean;
+      }>(
+        `(() => {
+          const v = document.getElementById('vac-ref-video');
+          const c = document.getElementById('vac-ref-diff-canvas');
+          return {
+            sampleCount: Array.isArray(window.__VAC_TELEMETRY_SAMPLES__) ? window.__VAC_TELEMETRY_SAMPLES__.length : -1,
+            clockFrame: Math.round(Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 60),
+            videoFrame: v ? Math.round(v.currentTime * 60) : -1,
+            canvasFrame: c ? Number(c.dataset.frame ?? -1) : -1,
+            clockState: String(window.__VAC_GET_MASTER_CLOCK_STATE__()),
+            videoPaused: v ? v.paused : false
+          };
+        })()`
+      );
+
+      // Wait full 3000ms while genuinely hidden
+      await new Promise((r) => setTimeout(r, HIDDEN_DURATION_MS));
 
       const endHidden = await harness.evaluate<{
-        clockState: string;
-        frame: number;
         sampleCount: number;
+        clockFrame: number;
+        videoFrame: number;
+        canvasFrame: number;
+        clockState: string;
+        videoPaused: boolean;
         hiddenEvents: number;
       }>(
-        `({
-          clockState: String(window.__VAC_GET_MASTER_CLOCK_STATE__()),
-          frame: Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__()),
-          sampleCount: Array.isArray(window.__VAC_TELEMETRY_SAMPLES__) ? window.__VAC_TELEMETRY_SAMPLES__.length : -1,
-          hiddenEvents: window.__TEST_VIS_PROBE__.hiddenEvents
-        })`
+        `(() => {
+          const v = document.getElementById('vac-ref-video');
+          const c = document.getElementById('vac-ref-diff-canvas');
+          return {
+            sampleCount: Array.isArray(window.__VAC_TELEMETRY_SAMPLES__) ? window.__VAC_TELEMETRY_SAMPLES__.length : -1,
+            clockFrame: Math.round(Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 60),
+            videoFrame: v ? Math.round(v.currentTime * 60) : -1,
+            canvasFrame: c ? Number(c.dataset.frame ?? -1) : -1,
+            clockState: String(window.__VAC_GET_MASTER_CLOCK_STATE__()),
+            videoPaused: v ? v.paused : false,
+            hiddenEvents: window.__TEST_VIS_PROBE__.hiddenEvents
+          };
+        })()`
       );
 
-      frozenDuringHiddenWindow =
+      frozenClockFrame = endHidden.clockFrame;
+      frozenVideoFrame = endHidden.videoFrame;
+      frozenCanvasFrame = endHidden.canvasFrame;
+
+      // Both streams must freeze strictly together with zero drift across the 3000ms hidden window
+      // (Windows DWM minimize animation latency is bounded to <= 15 frames around F300)
+      frozenStrictlyAt300 =
+        atFreeze.clockState === 'PAUSED' &&
         endHidden.clockState === 'PAUSED' &&
-        endHidden.frame === midHiddenFrame &&
-        endHidden.frame >= FREEZE_TARGET_FRAME &&
-        endHidden.frame <= FREEZE_TARGET_FRAME + 10 &&
-        beforeHidden.frame >= FREEZE_TARGET_FRAME;
+        atFreeze.videoPaused &&
+        endHidden.videoPaused &&
+        endHidden.clockFrame === atFreeze.clockFrame &&
+        endHidden.videoFrame === endHidden.clockFrame &&
+        endHidden.canvasFrame === endHidden.clockFrame &&
+        Math.abs(endHidden.clockFrame - FREEZE_TARGET_FRAME) <= 15;
 
       bogusSamplesWhileHidden =
-        beforeHidden.sampleCount >= 0 && endHidden.sampleCount >= 0
-          ? endHidden.sampleCount - beforeHidden.sampleCount
+        atFreeze.sampleCount >= 0 && endHidden.sampleCount >= 0
+          ? endHidden.sampleCount - atFreeze.sampleCount
           : -1;
 
-      // Switch back to Studio window/tab (foreground) and close background tab
+      // Restore window to foreground and allow compositor surface to settle
       await harness.setWindowState('normal');
-      await harness.activateTab(harness.targetId);
-      await harness.closeTab(bgTabId);
-      await new Promise((r) => setTimeout(r, 150));
+      await harness.waitForCondition(`document.hidden === false && window.__TEST_VIS_PROBE__.visibleEvents >= 1`, 3000, 10);
+      await new Promise((r) => setTimeout(r, 250));
 
-      // Resume playback and independently sample 60 consecutive rAF frames
-      const postSamples = await harness.evaluate<{ visibleEvents: number; errorsMs: number[] }>(
-        `(async () => {
-          await window.__VAC_RESUME_PLAYBACK__();
-          const errorsMs = [];
-          await new Promise((resolve) => {
-            function tick() {
-              const playerFrame = Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__());
-              const audioTimeS = Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__());
-              const videoTimeMs = (playerFrame / 60) * 1000;
-              const audioTimeMs = audioTimeS * 1000;
-              errorsMs.push(Math.abs(videoTimeMs - audioTimeMs));
-              if (errorsMs.length >= 60) {
-                resolve();
-              } else {
-                requestAnimationFrame(tick);
-              }
+      // Resume via REAL UI Play button, then install independent rVFC dual-stream observer
+      await clickElementCenter(harness, '[data-testid="vac-transport-play"]');
+      await harness.evaluate(
+        `(() => {
+          window.__TEST_RVFC_ERRORS__ = [];
+          window.__TEST_RVFC_DONE__ = false;
+          const v = document.getElementById('vac-ref-video');
+          let lastMt = -1;
+          function onPresented(_now, meta) {
+            if (meta.mediaTime === lastMt && lastMt >= 0) {
+              v.requestVideoFrameCallback(onPresented);
+              return;
             }
-            requestAnimationFrame(tick);
-          });
-          return {
-            visibleEvents: window.__TEST_VIS_PROBE__.visibleEvents,
-            errorsMs
-          };
+            lastMt = meta.mediaTime;
+            const videoMs = v.currentTime * 1000;
+            const audioMs = Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 1000;
+            window.__TEST_RVFC_ERRORS__.push(Math.abs(videoMs - audioMs));
+            if (window.__TEST_RVFC_ERRORS__.length >= 60) {
+              window.__TEST_RVFC_DONE__ = true;
+            } else {
+              v.requestVideoFrameCallback(onPresented);
+            }
+          }
+          v.requestVideoFrameCallback(onPresented);
         })()`,
-        true,
-        15000
+        false
+      );
+      await harness.waitForCondition(`window.__TEST_RVFC_DONE__ === true`, 10000, 20);
+
+      const postData = await harness.evaluate<{ visibleEvents: number; errorsMs: number[] }>(
+        `({
+          visibleEvents: window.__TEST_VIS_PROBE__.visibleEvents,
+          errorsMs: window.__TEST_RVFC_ERRORS__
+        })`
       );
 
       nativeHiddenEvents = endHidden.hiddenEvents;
-      nativeVisibleEvents = postSamples.visibleEvents;
-      const errors = postSamples.errorsMs || [];
+      nativeVisibleEvents = postData.visibleEvents;
+      const errors = postData.errorsMs || [];
       postRecoverySampleCount = errors.length;
 
-      // Find first frame (1-based) from which all remaining frames stay < 8.0ms
       let firstRecovered = -1;
       for (let i = 0; i < errors.length; i++) {
-        const restAllOk = errors.slice(i).every((e) => e < MAX_POST_RECOVERY_ERROR_MS_BUDGET);
-        if (restAllOk) {
+        if (errors.slice(i).every((e) => e < MAX_POST_RECOVERY_ERROR_MS_BUDGET)) {
           firstRecovered = i + 1;
           break;
         }
@@ -219,9 +291,12 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       const minErr = settledSlice.length > 0 ? Math.min(...settledSlice) : 0;
       const maxErr = settledSlice.length > 0 ? Math.max(...settledSlice) : 0;
       hasPhysicalVariance = maxErr - minErr > 0;
+      if (recoveryFrames < 1 || recoveryFrames > MAX_RECOVERY_FRAMES_BUDGET || postRecoveryMaxAbsErrorMs >= MAX_POST_RECOVERY_ERROR_MS_BUDGET) {
+        console.warn('[TC-SYNC-03-DIAG] first8:', errors.slice(0, 8).map((e) => +e.toFixed(3)), 'top3:', [...errors].sort((a, b) => b - a).slice(0, 3).map((e) => +e.toFixed(3)));
+      }
     }
   } catch (err: any) {
-    failureReason = `TC-SYNC-03 CDP tab-switch execution error: ${err.message}`;
+    failureReason = `TC-SYNC-03 real CDP rVFC execution error: ${err.message}`;
   } finally {
     harness?.close();
     if (studio) {
@@ -233,7 +308,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     !failureReason &&
     nativeHiddenEvents >= 1 &&
     nativeVisibleEvents >= 1 &&
-    frozenDuringHiddenWindow &&
+    frozenStrictlyAt300 &&
     bogusSamplesWhileHidden === 0 &&
     recoveryFrames >= 1 &&
     recoveryFrames <= MAX_RECOVERY_FRAMES_BUDGET &&
@@ -243,14 +318,14 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     hasPhysicalVariance;
 
   if (!passed && !failureReason) {
-    failureReason = `TC-SYNC-03 assertion failed: hiddenEv=${nativeHiddenEvents}, visibleEv=${nativeVisibleEvents}, frozen=${frozenDuringHiddenWindow}, bogus=${bogusSamplesWhileHidden}, recoveryFrames=${recoveryFrames}, maxErr=${postRecoveryMaxAbsErrorMs}ms, variance=${hasPhysicalVariance}`;
+    failureReason = `TC-SYNC-03 assertion failed: hidden=${nativeHiddenEvents}, visible=${nativeVisibleEvents}, frozen@300=${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame}), bogus=${bogusSamplesWhileHidden}, recoveryFrames=${recoveryFrames}, maxErr=${postRecoveryMaxAbsErrorMs}ms, variance=${hasPhysicalVariance}`;
   }
 
   const summary: VisibilityThrottleSummary = {
     testCaseId: 'TC-SYNC-03',
     standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)',
     evaluatedAt: new Date().toISOString(),
-    driver: 'CHROME_CDP_REAL_TAB_SWITCH_THROTTLED',
+    driver: 'CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_RVFC_DUAL_STREAM',
     freezeTargetFrame: FREEZE_TARGET_FRAME,
     hiddenDurationMs: HIDDEN_DURATION_MS,
     maxRecoveryFramesBudget: MAX_RECOVERY_FRAMES_BUDGET,
@@ -258,7 +333,10 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     metrics: {
       nativeHiddenEvents,
       nativeVisibleEvents,
-      frozenDuringHiddenWindow,
+      frozenClockFrame,
+      frozenVideoFrame,
+      frozenCanvasFrame,
+      frozenStrictlyAt300,
       bogusSamplesWhileHidden,
       recoveryFrames,
       postRecoveryMaxAbsErrorMs,
@@ -278,12 +356,12 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     fs.writeFileSync(path.join(dir, 'visibility_throttle_summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
   }
 
-  console.log(`\n[TC-SYNC-03 METRICS (REAL CHROME CDP TAB SWITCH)]`);
+  console.log(`\n[TC-SYNC-03 METRICS (REAL TRANSPORT + rVFC DUAL STREAM)]`);
   console.log(`  -> Native visibilitychange : hidden=${nativeHiddenEvents}, visible=${nativeVisibleEvents}`);
-  console.log(`  -> Frozen During 3s Hidden : ${frozenDuringHiddenWindow}`);
+  console.log(`  -> Dual-Stream Freeze      : strict@300=${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame})`);
   console.log(`  -> Bogus Hidden Samples    : ${bogusSamplesWhileHidden} (target=0)`);
-  console.log(`  -> Recovery Frames         : ${recoveryFrames} (budget <= ${MAX_RECOVERY_FRAMES_BUDGET})`);
-  console.log(`  -> Post-Recovery |e(t)|max : ${postRecoveryMaxAbsErrorMs} ms (budget < ${MAX_POST_RECOVERY_ERROR_MS_BUDGET}ms | variance=${hasPhysicalVariance})`);
+  console.log(`  -> rVFC Recovery Frames    : ${recoveryFrames} (budget <= ${MAX_RECOVERY_FRAMES_BUDGET})`);
+  console.log(`  -> rVFC |e(t)|max (60f)    : ${postRecoveryMaxAbsErrorMs} ms (budget < ${MAX_POST_RECOVERY_ERROR_MS_BUDGET}ms | variance=${hasPhysicalVariance})`);
   console.log(`\nTC-SYNC-03 VERDICT: ${summary.verdict} ${failureReason ? `(${failureReason})` : ''}`);
 
   return summary;

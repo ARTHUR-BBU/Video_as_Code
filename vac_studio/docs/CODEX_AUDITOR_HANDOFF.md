@@ -3,7 +3,7 @@
 > **交接对象**：Codex（接替前任第三方审计官 GLM / Eve）  
 > **仓库地址**：`https://github.com/ARTHUR-BBU/Video_as_Code`  
 > **当前待审分支**：`feat/m1-3-skeleton-and-linux-fix`  
-> **待审代码交付 Tag**：`m1-3-gate-delivery`（不可变 Commit SHA: `0a6af2f3a7682b862a91b882edda93a3cb71afea`）  
+> **待审代码交付 Tag**：`m1-3-gate-delivery`（已按 Codex 复审放行条件全量整改并更新指向最新交付提交）  
 > **PR / Compare 审阅链接**：`https://github.com/ARTHUR-BBU/Video_as_Code/compare/main...feat/m1-3-skeleton-and-linux-fix`
 
 ---
@@ -43,7 +43,13 @@
 2. **`0794a9a` (`m1-3-skeleton-delivery`)**：彻底重写 M1.3 v2 零回声骨架（丢弃 `scrubTo()` 返回值，改由 Chrome CDP 解码 `#vac-ref-diff-canvas` 右上角 16-bit 光学条码 + 全帧 SHA-256；真 Chrome CDP 切标签页触发 `visibilitychange`），并补齐 `vac_studio/server/studio_launcher.ts` 最后一处 ESM 守卫。Eve 搭建对抗靶场双向验证通过，**有条件放行**，提出两项必修：
    - **必修 A**：将 `TC-SYNC-02` 扩充至 $\ge 100$ 个跨素材随机盲测释放点 + $\Delta t \le 1.0\text{ ms}$ 硬红线；
    - **必修 B**：为 `ChromeCdpHarness` 增加无显卡 Linux 容器 Software-GL 自动回退。
-3. **`0a6af2f3a7682b862a91b882edda93a3cb71afea` (`m1-3-gate-delivery`)**：补齐必修 A & B，实现 `vac_studio/src/sync/*` 与视口集成，并在真机 Chrome CDP 上跑通 `M1_3_GATE_PASSED` 与全量回归。
+3. **`0a6af2f`（M1.3 初版，已被 Codex `REJECTED`）**：曾使用合成画布条纹、未接入真实用户 `handleSeek` / 播放按钮入口，且存在时钟 `>6ms` 自扭曲。
+4. **`m1-3-gate-delivery`（本次复审交付）**：按 Codex 复审放行条件全量整改：
+   - `vac_studio/server/index.ts` 新增 `/api/media/sync-assets/:filename` Range HTTP 端点，真实服务 `tests/tc_sync_01/` 3 套原片（60fps/24fps/30fps）；
+   - `App.tsx` 将 `handleSeek` 与 `RigidTimeline` `onPlayPause` 分别直连 `scrubDiffController` 与 `visibilityGuard`，并在卸载时清理全部新增全局钩子；
+   - `TC-SYNC-02` 改为真实鼠标拖拽 `[data-testid="vac-playhead-canvas"]` 至 `N=450`，Node 侧独立 `ffmpeg` 解码 RGBA 像素比对（MAD `7.95 <= 22`），保留纯色错误画面必失败反例（MAD `119.065 > 30` 已拒绝），并完成 100 点跨 3 套真实 MP4 盲测；
+   - `TC-SYNC-03` 改为点击真实 `[data-testid="vac-transport-play"]` 按钮，移除时钟 `>6ms` 自扭曲与 `RemotionHost` 竞态 `player.play()`，采用 `TC-SYNC-01` 权威 PI 伺服（`Kp=6.0, Ki=0.8` + `preservesPitch=false`）与 `MAX_TELEMETRY_SAMPLES=10000` 环形队列上限；
+   - **默认 Chrome（`0.886ms`）与 `VAC_CHROME_SOFTWARE_GL=1`（`1.674ms`）均双双跑通 `M1_3_GATE_PASSED`**。
 
 ---
 

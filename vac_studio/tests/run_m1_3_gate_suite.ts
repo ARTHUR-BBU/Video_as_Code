@@ -46,8 +46,10 @@ export async function runM13GateMasterSuite(): Promise<M13GateMasterSummary> {
   const skeletonArmed =
     c1.testCaseId === 'TC-SYNC-02' &&
     c2.testCaseId === 'TC-SYNC-03' &&
-    c1.metrics !== undefined &&
-    c2.metrics !== undefined;
+    c1.readbackChannel === 'CDP_REAL_MP4_MOUSE_DRAG_AND_FFMPEG_GT_PIXEL_DIFF' &&
+    c2.driver === 'CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_RVFC_DUAL_STREAM' &&
+    typeof c1.metrics?.negativeControlRejected === 'boolean' &&
+    typeof c2.metrics?.frozenStrictlyAt300 === 'boolean';
 
   const masterSummary: M13GateMasterSummary = {
     acceptanceGate: 'M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD',

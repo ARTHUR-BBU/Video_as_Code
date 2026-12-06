@@ -200,9 +200,71 @@ export class VacStudioDaemon {
       return;
     }
 
+    // Endpoint 5: Canonical Real MP4 Sync Assets with HTTP Range Support (TC-SYNC-02 / TC-SYNC-03)
+    if (req.method === 'GET' && url.pathname.startsWith('/api/media/sync-assets/')) {
+      const filename = url.pathname.slice('/api/media/sync-assets/'.length);
+      const allowedAssets = new Set([
+        'sync_test_1080p60_15s.mp4',
+        'sync_test_complex_gop24_24fps_15s.mp4',
+        'sync_test_broadcast_gop6_30fps_15s.mp4'
+      ]);
+      if (!allowedAssets.has(filename)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'MEDIA_NOT_FOUND', filename }));
+        return;
+      }
+
+      const filePath = this.resolveSyncAssetPath(filename);
+      if (!fs.existsSync(filePath)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'MEDIA_FILE_MISSING', filename }));
+        return;
+      }
+
+      const stat = fs.statSync(filePath);
+      const fileSize = stat.size;
+      const rangeHeader = req.headers.range;
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'no-store');
+
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!match) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          res.end();
+          return;
+        }
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
+        if (start >= fileSize || start > end) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          res.end();
+          return;
+        }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+      } else {
+        res.statusCode = 200;
+        res.setHeader('Content-Length', String(fileSize));
+        fs.createReadStream(filePath).pipe(res);
+      }
+      return;
+    }
+
     // Fallback 404
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'NOT_FOUND', path: url.pathname }));
+  }
+
+  private resolveSyncAssetPath(filename: string): string {
+    const parentPath = path.resolve(process.cwd(), '..', 'tests', 'tc_sync_01', filename);
+    if (fs.existsSync(parentPath)) return parentPath;
+    return path.resolve(process.cwd(), 'tests', 'tc_sync_01', filename);
   }
 
   private resolveCatalogPath(): string {
