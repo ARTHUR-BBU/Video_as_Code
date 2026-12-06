@@ -6,6 +6,7 @@ import { probeAndBindPort } from './port_prober.js';
 import { attemptSceneMutation } from './ast_engine/guard.js';
 import { parseAstToMotionIR } from './ast_engine/parser.js';
 import { loadCatalogIndex, searchCatalog, loadCatalogAndDryRun } from './template_armory/loader.js';
+import { parseMp4VideoIndex, Mp4VideoIndex } from './media/mp4Demuxer.js';
 
 export interface VacDaemonConfig {
   startPort?: number;
@@ -20,6 +21,7 @@ export class VacStudioDaemon {
   public runtimePath = '';
   private wsClients = new Set<WebSocket>();
   private heartbeatInterval: NodeJS.Timeout | null = null;
+  private mp4IndexCache = new Map<string, Mp4VideoIndex>();
 
   async start(config: VacDaemonConfig = {}) {
     const startPort = config.startPort ?? 9720;
@@ -252,6 +254,42 @@ export class VacStudioDaemon {
         res.statusCode = 200;
         res.setHeader('Content-Length', String(fileSize));
         fs.createReadStream(filePath).pipe(res);
+      }
+      return;
+    }
+
+    // Endpoint 6: WebCodecs GOP & Sample Index for MP4 Assets (PRD §2.3 / TC-SYNC-02)
+    if (req.method === 'GET' && url.pathname.startsWith('/api/media/webcodecs-index/')) {
+      const filename = url.pathname.slice('/api/media/webcodecs-index/'.length);
+      const allowedAssets = new Set([
+        'sync_test_1080p60_15s.mp4',
+        'sync_test_complex_gop24_24fps_15s.mp4',
+        'sync_test_broadcast_gop6_30fps_15s.mp4'
+      ]);
+      if (!allowedAssets.has(filename)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'MEDIA_NOT_FOUND', filename }));
+        return;
+      }
+
+      const filePath = this.resolveSyncAssetPath(filename);
+      if (!fs.existsSync(filePath)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'MEDIA_FILE_MISSING', filename }));
+        return;
+      }
+
+      try {
+        let idx = this.mp4IndexCache.get(filename);
+        if (!idx) {
+          idx = parseMp4VideoIndex(filePath);
+          this.mp4IndexCache.set(filename, idx);
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify(idx));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: 'MP4_DEMUX_ERROR', message: err.message }));
       }
       return;
     }

@@ -12,7 +12,7 @@ import { spawn, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 
 function resolveChromeBinary(): string {
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
+  if (process.env.CHROME_PATH) {
     return process.env.CHROME_PATH;
   }
   if (process.platform === 'win32') {
@@ -70,9 +70,7 @@ export class ChromeCdpHarness {
             '--enable-zero-copy',
             '--ignore-gpu-blocklist',
             '--use-gl=angle',
-            ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []),
-            '--in-process-gpu',
-            '--run-all-compositor-stages-before-draw'
+            ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])
           ]),
       '--window-size=1920,1080',
       'about:blank'
@@ -80,7 +78,7 @@ export class ChromeCdpHarness {
     this.chrome = spawn(chromePath, args);
   }
 
-  async connect(timeoutMs = 5000): Promise<void> {
+  async connect(timeoutMs = 15000): Promise<void> {
     const pollStart = performance.now();
     let wsUrl = '';
     while (performance.now() - pollStart < timeoutMs) {

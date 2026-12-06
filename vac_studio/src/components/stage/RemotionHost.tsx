@@ -73,17 +73,13 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
         droppedCountRef.current += 1;
       }
 
-      if (onFrameUpdate && frameCountRef.current % 30 === 0) {
-        onFrameUpdate(activeFrame);
-      }
-
       const instantFps = delta > 0 ? Math.min(60.0, +(1000 / delta).toFixed(1)) : 60.0;
       const stats = {
         fps: instantFps,
         droppedFrames: droppedCountRef.current,
         totalFrames: frameCountRef.current
       };
-      if (frameCountRef.current % 30 === 0) {
+      if (frameCountRef.current % 120 === 0) {
         setTelemetry(stats);
         if (onTelemetryUpdate) {
           onTelemetryUpdate(stats);

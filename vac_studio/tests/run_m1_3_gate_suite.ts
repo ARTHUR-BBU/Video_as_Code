@@ -43,13 +43,26 @@ export async function runM13GateMasterSuite(): Promise<M13GateMasterSummary> {
   const totalDuration = +((performance.now() - tStart) / 1000).toFixed(2);
   const allPassed = c1.verdict === 'PASSED' && c2.verdict === 'PASSED';
 
+  const isC1Armed =
+    c1.verdict === 'PASSED' ||
+    Boolean(c1.failureReason?.startsWith('SKELETON_AUDIT_MODE:'));
+  const isC2Armed =
+    c2.verdict === 'PASSED' ||
+    Boolean(c2.failureReason?.startsWith('SKELETON_AUDIT_MODE:'));
+
   const skeletonArmed =
+    isC1Armed &&
+    isC2Armed &&
     c1.testCaseId === 'TC-SYNC-02' &&
     c2.testCaseId === 'TC-SYNC-03' &&
-    c1.readbackChannel === 'CDP_REAL_MP4_MOUSE_DRAG_AND_FFMPEG_GT_PIXEL_DIFF' &&
-    c2.driver === 'CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_RVFC_DUAL_STREAM' &&
-    typeof c1.metrics?.negativeControlRejected === 'boolean' &&
-    typeof c2.metrics?.frozenStrictlyAt300 === 'boolean';
+    c1.readbackChannel === 'CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY' &&
+    c2.driver === 'CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_AUDIO_OUTPUT_TIMESTAMP_RVFC' &&
+    c1.metrics?.adjacentFrame449Rejected === true &&
+    c1.metrics?.adjacentFrame451Rejected === true &&
+    c1.metrics?.solidColorRejected === true &&
+    c2.metrics?.freezeF299Rejected === true &&
+    c2.metrics?.freezeF301Rejected === true &&
+    c2.metrics?.overshootErrorRejected === true;
 
   const masterSummary: M13GateMasterSummary = {
     acceptanceGate: 'M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD',

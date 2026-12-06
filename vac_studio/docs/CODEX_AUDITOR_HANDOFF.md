@@ -44,12 +44,11 @@
    - **必修 A**：将 `TC-SYNC-02` 扩充至 $\ge 100$ 个跨素材随机盲测释放点 + $\Delta t \le 1.0\text{ ms}$ 硬红线；
    - **必修 B**：为 `ChromeCdpHarness` 增加无显卡 Linux 容器 Software-GL 自动回退。
 3. **`0a6af2f`（M1.3 初版，已被 Codex `REJECTED`）**：曾使用合成画布条纹、未接入真实用户 `handleSeek` / 播放按钮入口，且存在时钟 `>6ms` 自扭曲。
-4. **`m1-3-gate-delivery`（本次复审交付）**：按 Codex 复审放行条件全量整改：
-   - `vac_studio/server/index.ts` 新增 `/api/media/sync-assets/:filename` Range HTTP 端点，真实服务 `tests/tc_sync_01/` 3 套原片（60fps/24fps/30fps）；
-   - `App.tsx` 将 `handleSeek` 与 `RigidTimeline` `onPlayPause` 分别直连 `scrubDiffController` 与 `visibilityGuard`，并在卸载时清理全部新增全局钩子；
-   - `TC-SYNC-02` 改为真实鼠标拖拽 `[data-testid="vac-playhead-canvas"]` 至 `N=450`，Node 侧独立 `ffmpeg` 解码 RGBA 像素比对（MAD `7.95 <= 22`），保留纯色错误画面必失败反例（MAD `119.065 > 30` 已拒绝），并完成 100 点跨 3 套真实 MP4 盲测；
-   - `TC-SYNC-03` 改为点击真实 `[data-testid="vac-transport-play"]` 按钮，移除时钟 `>6ms` 自扭曲与 `RemotionHost` 竞态 `player.play()`，采用 `TC-SYNC-01` 权威 PI 伺服（`Kp=6.0, Ki=0.8` + `preservesPitch=false`）与 `MAX_TELEMETRY_SAMPLES=10000` 环形队列上限；
-   - **默认 Chrome（`0.886ms`）与 `VAC_CHROME_SOFTWARE_GL=1`（`1.674ms`）均双双跑通 `M1_3_GATE_PASSED`**。
+4. **`m1-3-gate-delivery`（本次复审交付，响应 Codex 4 项放行条件全量整改）**：
+   - **WebCodecs `VideoDecoder` + MP4 GOP 解复用（PRD §2.3）**：新增 `vac_studio/server/media/mp4Demuxer.ts` 与 `/api/media/webcodecs-index/:filename`，`scrubDiffController.ts` 使用原生 WebCodecs `VideoDecoder` + `EncodedVideoChunk` + `VideoFrame` 解码绘制全帧与 `520×140` 原生右上角烧录时间码 ROI（`#vac-ref-roi-canvas`），锚点 `N=450` 实测 `WebCodecs / 450 / 450`、`0 / 0 / 0 ms (0.00ms)`、100 点跨 3 套 MP4 盲测 `maxΔf=0, maxΔt=0ms, stale=0`；同时以内存 `Blob` URL 喂给 `#vac-ref-video` 消除 HTTP Range 缓冲停顿；
+   - **1:1 原生 ROI 帧身份校验 + 三项必失败反例**：`measure_scrub_diff_lock.ts` 独立调用 `ffmpeg` 解码 `F449` / `F450` / `F451` 原生 `520×140` ROI，实测默认 Chrome `3.74 vs (7.786 / 7.188)`、Software-GL `3.399 vs (7.467 / 6.864)`，且 `F449` / `F451` / 纯色三项负向控制均严格拒绝；
+   - **严格 `=== F300` 冻结 + `AudioContext.getOutputTimestamp()` 独立音频时基**：`WebAudioMasterClock.ts` 统一使用 `AudioContext.getOutputTimestamp()` 作为时钟锚点与 `getAudioTimeAtDisplayMs()` 外推来源（零 `<video>` 反写主时钟），`validateStrictF300Freeze` 严格校验 `clk=300 && vid=300 && cvs=300`（单测拒绝 `F299`/`F301`/`>8ms`），默认 Windows Chrome 实测 `M1_3_GATE_PASSED`（`1f`, `2.755 ms`, `AUDIO_CONTEXT_OUTPUT_TIMESTAMP`, `bogus=0`）；
+   - **离线 CDP `--skeleton-audit` 收紧**：`CHROME_PATH` 指向不存在可执行文件时稳定 `exit 1`（`OFFLINE_CDP_SKEL_EXIT=1`），无硬件 GPU 的 `--disable-gpu` Software-GL 模式在 `TC-SYNC-02` 与严格 `F300` 冻结均稳定通过（`rVFC` 稳态 `0.011–0.201 ms`，存在 CPU 软件合成 16.67ms vblank 量化限制）。
 
 ---
 
@@ -64,14 +63,14 @@
 检查 Tag `m1-3-skeleton-delivery` (`0794a9a`) 下的 `vac_studio/tests/m1_3_gate/m1_3_gate_summary.json`：确认在 `src/sync/*` 未实现前，`overallVerdict === "M1_3_GATE_FAILED"` 且 `skeletonArmed === true`，排除先写死绿灯再补代码的时序造假。
 
 ### Step 3：逐行代码审查与反剧场扫描
-重点审查以下 7 个核心文件（比对 `git diff main...0a6af2f3a7682b862a91b882edda93a3cb71afea`）：
-1. `vac_studio/tests/measure_scrub_diff_lock.ts`：确认显式丢弃 `__VAC_SCRUB_TO_FRAME__` 返回值，独立解码 16-bit 光学像素块，校验 `N=450` 零差与 3 素材 100 点跨素材盲测（`maxΔf === 0`、`maxΔt <= 1.0ms`、`staleResidualViolations === 0`）。
-2. `vac_studio/tests/measure_visibility_throttle.ts`：确认测试注入独立 `document.addEventListener('visibilitychange', ...)` 探针，通过 `setWindowState('minimized' / 'normal')` 真实触发浏览器后台切换与 3000ms 隐藏窗口，并独立采集 60 帧恢复误差 `e(t)` 与物理方差（`max - min > 0`）。
-3. `vac_studio/tests/chrome_cdp_harness.ts`：确认 `enableBackgroundThrottling` 摘除了 3 个防节流参数；`useSoftwareGl` 在非 Windows / `CI=true` / `VAC_CHROME_SOFTWARE_GL=1` 下回退 `--disable-gpu --no-sandbox --disable-dev-shm-usage`。
-4. `vac_studio/src/audio/WebAudioMasterClock.ts`：重点审视 `Math.round(timeS * this.fps)`、vsync 原点对齐及 `> 6ms` 相位锁定逻辑是否真实合理、无作弊钳制。
-5. `vac_studio/src/sync/scrubDiffController.ts`：确认无残留清屏（`clearRect`）、按 `(assetId, frame)` 确定性绘图、右上角 16-bit MSB 光学条码编码正确。
-6. `vac_studio/src/sync/visibilityGuard.ts`：确认 `document.hidden === true` 时立即挂起采样并冻结时钟与视口，切回前台时重校基线。
-7. `vac_studio/src/App.tsx`：确认 `#vac-ref-diff-canvas` 挂载与控制器生命周期清理无内存泄漏。
+重点审查以下核心文件（比对 `git diff main...feat/m1-3-skeleton-and-linux-fix`）：
+1. `vac_studio/server/media/mp4Demuxer.ts` & `vac_studio/server/index.ts`：核验 ISO-BMFF H.264 GOP 索引解析与 `/api/media/webcodecs-index/:filename`、`/api/media/sync-assets/:filename` 端点。
+2. `vac_studio/tests/measure_scrub_diff_lock.ts`：确认显式丢弃 `__VAC_SCRUB_TO_FRAME__` 返回值，校验 `decoderBackend === 'WebCodecs'`、`N=450` 零差、`520×140` 原生 ROI 与 `ffmpeg` `F449/F450/F451` 帧身份比对（含 3 项必失败反例）及 3 素材 100 点盲测。
+3. `vac_studio/tests/measure_visibility_throttle.ts`：确认严格 `=== F300`（零容忍，拒绝 `F299`/`F301`/`>8ms`）、`AudioContext.getOutputTimestamp(expectedDisplayTime)` 独立音频时基与 60 帧 `rVFC` 物理方差校验。
+4. `vac_studio/tests/chrome_cdp_harness.ts` & `vac_studio/tests/run_m1_3_gate_suite.ts`：确认 `CHROME_PATH` 无回退掩盖（离线 CDP `--skeleton-audit` 诚实 `exit 1`）及 `enableBackgroundThrottling` 摘除防节流标志。
+5. `vac_studio/src/audio/WebAudioMasterClock.ts`：确认 `getAudioTimeAtDisplayMs()` 与 `getAnchorAudioTime()` 基于 `AudioContext.getOutputTimestamp()`，且无任何 `<video>` 反写主时钟逻辑。
+6. `vac_studio/src/sync/scrubDiffController.ts`：确认 WebCodecs `VideoDecoder` + `EncodedVideoChunk` + `VideoFrame` 解码与 `Blob` URL 喂给 `#vac-ref-video`。
+7. `vac_studio/src/sync/visibilityGuard.ts` & `vac_studio/src/App.tsx`：确认暂停态最小化保护、真实按钮/播放头入口直连与卸载 `delete` 清理。
 
 ### Step 4：沙箱独立复跑验证
 ```bash

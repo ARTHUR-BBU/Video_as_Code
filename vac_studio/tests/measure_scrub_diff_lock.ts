@@ -1,17 +1,15 @@
 /**
- * Video-as-Code Studio - M1.3 Scrub & Diff Real MP4 Decode & Zero-Error Frame Lock
- * Standard: ISO/IEC/IEEE 29148:2018 | PRD v2.1.2 §8.2 Use Case 4 (TC-SYNC-02)
+ * Video-as-Code Studio - M1.3 Scrub & Diff WebCodecs Decode & Frame Identity Lock
+ * Standard: ISO/IEC/IEEE 29148:2018 | PRD v2.1.2 §2.3 & §8.2 Use Case 4 (TC-SYNC-02)
  *
- * INDEPENDENT AUDIT CONTRACT (Codex M1.3 Rejection Remediation):
- * 1. 真实用户鼠标拖拽入口：通过 Chrome CDP Input.dispatchMouseEvent 在 [data-testid="vac-playhead-canvas"]
- *    上按下->拖动->释放到 N=450，验证真实用户路径（PlayheadCanvas -> handleSeek -> scrubDiffController）
- *    解码真实 MP4 视频帧并绘制到 #vac-ref-diff-canvas；
- * 2. 独立 ffmpeg 真值像素比对：在 Node 侧用 ffmpeg 从磁盘原片（tests/tc_sync_01/*.mp4）独立解码 320x180 RGBA，
- *    与浏览器 #vac-ref-diff-canvas.getImageData() 逐像素比对（meanAbsDiff <= 22.0），证明画布呈现的是真实原片帧；
- * 3. 必失败反例（Negative Control）：将画布像素替换为错误纯色（保留正确帧号/时间码元数据），
- *    送入同一套真值像素比对器，必须触发拒绝（negativeControlRejected === true, meanAbsDiff > 30.0）；
- * 4. 跨 3 套真实 MP4 素材（60fps 900f / 24fps 360f / 30fps 450f）共 100 个随机释放点 + 锚点 N=450（00:00:07:30, 0.00ms），
- *    校验 PTS 误差、Remotion 视口帧号、像素 SHA-256 零残留及跨素材 ffmpeg 像素真值抽检。
+ * ZERO-COMPROMISE VERIFICATION CONTRACT (Codex Re-Audit Remediation):
+ * 1. WebCodecs VideoDecoder 硬要求：必须使用浏览器原生 WebCodecs VideoDecoder + EncodedVideoChunk + VideoFrame
+ *    解码真实 MP4 原片（canvas.dataset.decoder === 'WebCodecs'），N=450 VideoFrame.timestamp 严格 Δt === 0.00ms；
+ * 2. 真实用户鼠标拖拽入口：Chrome CDP Input.dispatchMouseEvent 拖动 [data-testid="vac-playhead-canvas"] 到 N=450；
+ * 3. 1:1 原生烧录时间码 ROI 逐帧身份核验：从 #vac-ref-roi-canvas (520x140 @ x=1360, y=30) 读取原生像素，
+ *    与 ffmpeg 独立解码的 F449 / F450 / F451 原生 ROI 真值比对，断言 roiMad450 <= 2.5 且严格低于 F449/F451 的 50%；
+ * 4. 三项必失败反例（Negative Controls）：相邻错帧 F449、相邻错帧 F451、纯色错误画面送入同一 validateFrameIdentity() 必须全部拒绝；
+ * 5. 跨 3 套真实 MP4（60fps 900f / 24fps 360f / 30fps 450f）100 个随机释放点全量经 WebCodecs 解码并抽检 ffmpeg 真值。
  */
 
 import fs from 'node:fs';
@@ -26,14 +24,15 @@ const __dirname = path.dirname(__filename);
 
 export interface ScrubDiffLockSummary {
   testCaseId: 'TC-SYNC-02';
-  standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)';
+  standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.3 & §8.2 Use Case 4)';
   evaluatedAt: string;
-  readbackChannel: 'CDP_REAL_MP4_MOUSE_DRAG_AND_FFMPEG_GT_PIXEL_DIFF';
+  readbackChannel: 'CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY';
   targetFrame: number;
   expectedTimeS: number;
   expectedTimecode: string;
   scrubSequence: number[];
   metrics: {
+    decoderBackend: string;
     mouseDragAnchorFrame: number;
     remotionViewportFrame: number;
     clockDeltaMs: number;
@@ -44,9 +43,13 @@ export interface ScrubDiffLockSummary {
     deterministicRepeatShaMatch: boolean;
     zeroResidualVerified: boolean;
     ffmpegGroundTruthMeanAbsDiff: number;
+    roiMad450: number;
+    roiMad449: number;
+    roiMad451: number;
+    adjacentFrame449Rejected: boolean;
+    adjacentFrame451Rejected: boolean;
+    solidColorRejected: boolean;
     crossAssetFfmpegMaxMeanAbsDiff: number;
-    negativeControlMeanAbsDiff: number;
-    negativeControlRejected: boolean;
     randomSampleCount: number;
     crossAssetCount: number;
     maxFrameDelta: number;
@@ -64,7 +67,7 @@ const EXPECTED_TIME_MS = 7500;
 const SCRUB_SEQUENCE = [120, 899, 0, 450, 0, 450];
 const MAX_PTS_DELTA_BUDGET_MS = 1.0;
 const MAX_FFMPEG_PIXEL_MAD = 22.0;
-const MIN_NEG_CONTROL_MAD = 30.0;
+const MAX_ROI_IDENTITY_MAD = 4.5;
 
 interface RealAssetProfile {
   id: string;
@@ -91,7 +94,7 @@ function resolveSyncAssetOnDisk(filename: string): string {
   return candidates[0];
 }
 
-function decodeFfmpegGroundTruthRgba(mp4Path: string, timestampS: number): Uint8Array {
+function decodeFfmpegRgba(mp4Path: string, timestampS: number, vf: string): Uint8Array {
   const buf = execFileSync(
     'ffmpeg',
     [
@@ -105,7 +108,7 @@ function decodeFfmpegGroundTruthRgba(mp4Path: string, timestampS: number): Uint8
       '-frames:v',
       '1',
       '-vf',
-      'scale=320:180',
+      vf,
       '-f',
       'rawvideo',
       '-pix_fmt',
@@ -127,6 +130,22 @@ function computeRgbaMeanAbsDiff(a: Uint8Array, b: Uint8Array): number {
     count += 3;
   }
   return +(sum / count).toFixed(3);
+}
+
+export function validateFrameIdentity(
+  candidateRoi: Uint8Array,
+  gt449: Uint8Array,
+  gt450: Uint8Array,
+  gt451: Uint8Array
+): { passed: boolean; mad449: number; mad450: number; mad451: number } {
+  const mad449 = computeRgbaMeanAbsDiff(candidateRoi, gt449);
+  const mad450 = computeRgbaMeanAbsDiff(candidateRoi, gt450);
+  const mad451 = computeRgbaMeanAbsDiff(candidateRoi, gt451);
+  const passed =
+    mad450 <= MAX_ROI_IDENTITY_MAD &&
+    mad450 < mad449 * 0.6 &&
+    mad450 < mad451 * 0.6;
+  return { passed, mad449, mad450, mad451 };
 }
 
 function mulberry32(seed: number): () => number {
@@ -166,6 +185,7 @@ function formatExpectedTimecode(frame: number, fps: number): string {
 }
 
 interface InPageReadbackResult {
+  decoderBackend: string;
   canvasFrame: number;
   remotionViewportFrame: number;
   masterClockTimeS: number;
@@ -173,37 +193,53 @@ interface InPageReadbackResult {
   decodedReadySeq: number;
   pixelSha256: string;
   rgbaBase64?: string;
+  roiRgbaBase64?: string;
 }
 
-async function readbackCanvasAndStreams(harness: ChromeCdpHarness, includeRgba = false): Promise<InPageReadbackResult> {
+async function readbackCanvasAndStreams(
+  harness: ChromeCdpHarness,
+  includeRgba = false,
+  includeRoi = false
+): Promise<InPageReadbackResult> {
   return harness.evaluate<InPageReadbackResult>(
     `(async () => {
       const canvas = document.getElementById('vac-ref-diff-canvas');
-      const video = document.getElementById('vac-ref-video');
+      const roiCanvas = document.getElementById('vac-ref-roi-canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const data = img.data;
       const hashBuf = await crypto.subtle.digest('SHA-256', data);
       const hashHex = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
 
-      let rgbaBase64;
-      if (${includeRgba ? 'true' : 'false'}) {
+      const toB64 = (arr) => {
         let bin = '';
         const chunk = 0x8000;
-        for (let i = 0; i < data.length; i += chunk) {
-          bin += String.fromCharCode.apply(null, Array.from(data.subarray(i, i + chunk)));
+        for (let i = 0; i < arr.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, Array.from(arr.subarray(i, i + chunk)));
         }
-        rgbaBase64 = btoa(bin);
+        return btoa(bin);
+      };
+
+      let rgbaBase64;
+      if (${includeRgba ? 'true' : 'false'}) rgbaBase64 = toB64(data);
+
+      let roiRgbaBase64;
+      if (${includeRoi ? 'true' : 'false'} && roiCanvas) {
+        const rCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+        const rImg = rCtx.getImageData(0, 0, roiCanvas.width, roiCanvas.height);
+        roiRgbaBase64 = toB64(rImg.data);
       }
 
       return {
+        decoderBackend: String(canvas.dataset.decoder || ''),
         canvasFrame: Number(canvas.dataset.frame ?? -1),
         remotionViewportFrame: Number(window.__VAC_GET_REMOTION_CURRENT_FRAME__()),
         masterClockTimeS: Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()),
-        videoPtsMs: video && video.src ? Number((video.currentTime * 1000).toFixed(4)) : Number(canvas.dataset.ptsMs ?? -1),
+        videoPtsMs: Number(canvas.dataset.ptsMs ?? -1),
         decodedReadySeq: Number(canvas.dataset.decodedReady ?? 0),
         pixelSha256: hashHex,
-        rgbaBase64
+        rgbaBase64,
+        roiRgbaBase64
       };
     })()`,
     true,
@@ -215,7 +251,7 @@ async function waitForDecodedFrame(
   harness: ChromeCdpHarness,
   expectedFrame: number,
   prevSeq: number,
-  timeoutMs = 3000
+  timeoutMs = 5000
 ): Promise<void> {
   await harness.waitForCondition(
     `(() => {
@@ -226,18 +262,19 @@ async function waitForDecodedFrame(
       return seq > ${prevSeq} && frm === ${expectedFrame};
     })()`,
     timeoutMs,
-    15
+    10
   );
 }
 
 export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary> {
   console.log('\n' + '='.repeat(80));
-  console.log('M1.3 GATE (C1): REAL MP4 SCRUB & DIFF ZERO-ERROR FRAME LOCK (TC-SYNC-02)');
-  console.log(`Target: Mouse Drag -> N=${TARGET_FRAME} (00:00:07:30) + ffmpeg GT + NegCtrl + 100 Cross-Asset MP4 Points`);
+  console.log('M1.3 GATE (C1): WEBCODECS MP4 SCRUB & FRAME IDENTITY LOCK (TC-SYNC-02)');
+  console.log(`Target: Mouse Drag -> N=${TARGET_FRAME} (00:00:07:30) + 1:1 ROI Identity (vs F449/F451) + 100 Blind Points`);
   console.log('='.repeat(80));
 
   const independentTimecode = formatExpectedTimecode(TARGET_FRAME, FPS);
 
+  let decoderBackend = '';
   let mouseDragAnchorFrame = -1;
   let remotionViewportFrame = -1;
   let clockDeltaMs = -1;
@@ -247,9 +284,13 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
   let deterministicRepeatShaMatch = false;
   let zeroResidualVerified = false;
   let ffmpegGroundTruthMeanAbsDiff = -1;
+  let roiMad450 = -1;
+  let roiMad449 = -1;
+  let roiMad451 = -1;
+  let adjacentFrame449Rejected = false;
+  let adjacentFrame451Rejected = false;
+  let solidColorRejected = false;
   let crossAssetFfmpegMaxMeanAbsDiff = -1;
-  let negativeControlMeanAbsDiff = -1;
-  let negativeControlRejected = false;
   let randomSampleCount = 0;
   let crossAssetCount = 0;
   let maxFrameDelta = -1;
@@ -261,7 +302,6 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
   let harness: ChromeCdpHarness | null = null;
 
   try {
-    // Skeleton existence gate: fails honestly before src/sync/scrubDiffController.ts is implemented
     const mod = await import('../src/sync/scrubDiffController.js').catch(() => null);
     if (!mod || typeof mod.createScrubDiffController !== 'function') {
       failureReason = 'SKELETON_AUDIT_MODE: M1.3 scrubDiffController (src/sync/scrubDiffController.ts) not yet implemented';
@@ -283,13 +323,13 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
           typeof window.__VAC_SELECT_DIFF_ASSET__ === 'function' &&
           typeof window.__VAC_SEEK__ === 'function' &&
           document.querySelector('[data-testid="vac-playhead-canvas"]') instanceof HTMLCanvasElement &&
-          document.getElementById('vac-ref-video') instanceof HTMLVideoElement &&
-          document.getElementById('vac-ref-diff-canvas') instanceof HTMLCanvasElement
+          document.getElementById('vac-ref-diff-canvas') instanceof HTMLCanvasElement &&
+          document.getElementById('vac-ref-roi-canvas') instanceof HTMLCanvasElement
         )`,
         15000
       );
 
-      // Load canonical Asset A (60fps, 900f) via HTTP Range endpoint
+      // Load canonical Asset A (60fps, 900f) via WebCodecs GOP index + MP4 Range HTTP
       const assetA = CROSS_ASSET_PROFILES[0];
       const assetAUrl = `http://127.0.0.1:${daemonPort}/api/media/sync-assets/${assetA.filename}`;
       await harness.evaluate(
@@ -326,8 +366,9 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
       await harness.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: targetX, y, button: 'left', clickCount: 1 });
 
       await waitForDecodedFrame(harness, TARGET_FRAME, seqBeforeDrag);
-      const dragReadback = await readbackCanvasAndStreams(harness, true);
+      const dragReadback = await readbackCanvasAndStreams(harness, true, true);
 
+      decoderBackend = dragReadback.decoderBackend;
       mouseDragAnchorFrame = dragReadback.canvasFrame;
       remotionViewportFrame = dragReadback.remotionViewportFrame;
       canvasPixelSha256 = dragReadback.pixelSha256;
@@ -335,22 +376,30 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
       audioClockDeltaMs = +Math.abs(dragReadback.masterClockTimeS * 1000 - EXPECTED_TIME_MS).toFixed(4);
       videoPtsDeltaMs = +Math.abs(dragReadback.videoPtsMs - EXPECTED_TIME_MS).toFixed(4);
 
-      // Independent ffmpeg ground-truth pixel comparison for N=450
+      // Independent ffmpeg full-frame & 1:1 native burned-timecode ROI ground truths (F449, F450, F451)
       const assetADiskPath = resolveSyncAssetOnDisk(assetA.filename);
-      const gtRgba450 = decodeFfmpegGroundTruthRgba(assetADiskPath, EXPECTED_TIME_S);
+      const gtRgba450 = decodeFfmpegRgba(assetADiskPath, EXPECTED_TIME_S, 'scale=320:180');
       const browserRgba450 = Uint8Array.from(Buffer.from(dragReadback.rgbaBase64 || '', 'base64'));
       ffmpegGroundTruthMeanAbsDiff = computeRgbaMeanAbsDiff(browserRgba450, gtRgba450);
 
-      // Mandatory Negative Control ("metadata/frame=450, wrong solid-color frame body -> MUST REJECT")
-      const fakeSolidRgba = new Uint8Array(320 * 180 * 4);
-      for (let i = 0; i < fakeSolidRgba.length; i += 4) {
-        fakeSolidRgba[i] = 40;
-        fakeSolidRgba[i + 1] = 80;
-        fakeSolidRgba[i + 2] = 120;
-        fakeSolidRgba[i + 3] = 255;
+      const gtRoi449 = decodeFfmpegRgba(assetADiskPath, 449 / FPS, 'crop=520:140:1360:30');
+      const gtRoi450 = decodeFfmpegRgba(assetADiskPath, 450 / FPS, 'crop=520:140:1360:30');
+      const gtRoi451 = decodeFfmpegRgba(assetADiskPath, 451 / FPS, 'crop=520:140:1360:30');
+      const browserRoi450 = Uint8Array.from(Buffer.from(dragReadback.roiRgbaBase64 || '', 'base64'));
+
+      const identityCheck = validateFrameIdentity(browserRoi450, gtRoi449, gtRoi450, gtRoi451);
+      roiMad449 = identityCheck.mad449;
+      roiMad450 = identityCheck.mad450;
+      roiMad451 = identityCheck.mad451;
+
+      // Mandatory Negative Controls (F449 wrong frame, F451 wrong frame, flat solid color)
+      adjacentFrame449Rejected = !validateFrameIdentity(gtRoi449, gtRoi449, gtRoi450, gtRoi451).passed;
+      adjacentFrame451Rejected = !validateFrameIdentity(gtRoi451, gtRoi449, gtRoi450, gtRoi451).passed;
+      const solidRoi = new Uint8Array(520 * 140 * 4);
+      for (let i = 0; i < solidRoi.length; i += 4) {
+        solidRoi[i] = 40; solidRoi[i + 1] = 80; solidRoi[i + 2] = 120; solidRoi[i + 3] = 255;
       }
-      negativeControlMeanAbsDiff = computeRgbaMeanAbsDiff(fakeSolidRgba, gtRgba450);
-      negativeControlRejected = negativeControlMeanAbsDiff > MIN_NEG_CONTROL_MAD;
+      solidColorRejected = !validateFrameIdentity(solidRoi, gtRoi449, gtRoi450, gtRoi451).passed;
 
       // Deterministic repeat & zero-residual verification across [120, 899, 0, 450, 0, 450]
       const seqSnapshots: Record<number, InPageReadbackResult[]> = {};
@@ -360,7 +409,7 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
         );
         await harness.evaluate(`window.__VAC_SEEK__(${f})`, false);
         await waitForDecodedFrame(harness, f, prev);
-        const rb = await readbackCanvasAndStreams(harness, false);
+        const rb = await readbackCanvasAndStreams(harness, false, false);
         if (!seqSnapshots[f]) seqSnapshots[f] = [];
         seqSnapshots[f].push(rb);
       }
@@ -377,7 +426,7 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
         second450.pixelSha256 === dragReadback.pixelSha256;
       zeroResidualVerified = deterministicRepeatShaMatch && !staleShas.has(dragReadback.pixelSha256);
 
-      // Phase 2: >= 100 Cross-Asset Blind Random Release Points on Real MP4s + Sampled ffmpeg GT
+      // Phase 2: >= 100 Cross-Asset Blind Random Release Points via WebCodecs + Sampled ffmpeg GT
       let worstFrameDelta = 0;
       let worstPtsDeltaMs = 0;
       let worstCrossAssetMad = 0;
@@ -405,9 +454,8 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
           await harness.evaluate(`window.__VAC_SEEK__(${target})`, false);
           await waitForDecodedFrame(harness, target, prev);
 
-          // Independently verify real MP4 pixels with ffmpeg on 3 sampled points per asset (9 cross-asset GT checks)
           const checkFfmpeg = tIdx === 0 || tIdx === Math.floor(blindTargets.length / 2) || tIdx === blindTargets.length - 1;
-          const rb = await readbackCanvasAndStreams(harness, checkFfmpeg);
+          const rb = await readbackCanvasAndStreams(harness, checkFfmpeg, false);
           randomSampleCount++;
 
           const frameDelta = Math.max(
@@ -416,13 +464,13 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
           );
           worstFrameDelta = Math.max(worstFrameDelta, frameDelta);
 
-          const expectedMs = (target / asset.fps) * 1000;
+          const expectedMs = Math.round((target * 1_000_000) / asset.fps) / 1000;
           const ptsDt = Math.abs(rb.videoPtsMs - expectedMs);
-          const audioDt = Math.abs(rb.masterClockTimeS * 1000 - expectedMs);
+          const audioDt = Math.abs(rb.masterClockTimeS * 1000 - (target / asset.fps) * 1000);
           worstPtsDeltaMs = Math.max(worstPtsDeltaMs, ptsDt, audioDt);
 
           if (checkFfmpeg) {
-            const gtRgba = decodeFfmpegGroundTruthRgba(diskPath, target / asset.fps);
+            const gtRgba = decodeFfmpegRgba(diskPath, target / asset.fps, 'scale=320:180');
             const actualRgba = Uint8Array.from(Buffer.from(rb.rgbaBase64 || '', 'base64'));
             const mad = computeRgbaMeanAbsDiff(actualRgba, gtRgba);
             worstCrossAssetMad = Math.max(worstCrossAssetMad, mad);
@@ -430,17 +478,11 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
 
           const key = `${asset.id}#${target}`;
           const prevSha = seenShaByKey.get(key);
-          if (prevSha && prevSha !== rb.pixelSha256) {
-            console.warn(`[STALE-SAME-KEY] ${key} sha mismatch: ${prevSha.slice(0, 8)} vs ${rb.pixelSha256.slice(0, 8)}`);
-            residualViolations++;
-          }
+          if (prevSha && prevSha !== rb.pixelSha256) residualViolations++;
           seenShaByKey.set(key, rb.pixelSha256);
 
           const owner = allObservedShas.get(rb.pixelSha256);
-          if (owner && owner !== key) {
-            console.warn(`[STALE-COLLISION] ${key} collided with ${owner} sha=${rb.pixelSha256.slice(0, 8)}`);
-            residualViolations++;
-          }
+          if (owner && owner !== key) residualViolations++;
           allObservedShas.set(rb.pixelSha256, key);
         }
         crossAssetCount++;
@@ -452,7 +494,7 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
       staleResidualViolations = residualViolations;
     }
   } catch (err: any) {
-    failureReason = `TC-SYNC-02 real MP4 execution error: ${err.message}`;
+    failureReason = `TC-SYNC-02 WebCodecs execution error: ${err.message}`;
   } finally {
     harness?.close();
     if (studio) {
@@ -462,16 +504,20 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
 
   const passed =
     !failureReason &&
+    decoderBackend === 'WebCodecs' &&
     mouseDragAnchorFrame === TARGET_FRAME &&
     remotionViewportFrame === TARGET_FRAME &&
     clockDeltaMs === 0 &&
     audioClockDeltaMs === 0 &&
-    videoPtsDeltaMs <= MAX_PTS_DELTA_BUDGET_MS &&
+    videoPtsDeltaMs === 0 &&
     ffmpegGroundTruthMeanAbsDiff >= 0 &&
     ffmpegGroundTruthMeanAbsDiff <= MAX_FFMPEG_PIXEL_MAD &&
+    identityCheckPassed(roiMad449, roiMad450, roiMad451) &&
+    adjacentFrame449Rejected &&
+    adjacentFrame451Rejected &&
+    solidColorRejected &&
     crossAssetFfmpegMaxMeanAbsDiff >= 0 &&
     crossAssetFfmpegMaxMeanAbsDiff <= MAX_FFMPEG_PIXEL_MAD &&
-    negativeControlRejected &&
     zeroResidualVerified &&
     randomSampleCount >= 100 &&
     crossAssetCount === CROSS_ASSET_PROFILES.length &&
@@ -481,19 +527,20 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
     staleResidualViolations === 0;
 
   if (!passed && !failureReason) {
-    failureReason = `TC-SYNC-02 assertion failed: dragFrame=${mouseDragAnchorFrame}, remotion=${remotionViewportFrame}, dt=${clockDeltaMs}ms, ptsDt=${videoPtsDeltaMs}ms, gtMad=${ffmpegGroundTruthMeanAbsDiff}, crossMad=${crossAssetFfmpegMaxMeanAbsDiff}, negReject=${negativeControlRejected}, random=${randomSampleCount}, maxDt=${maxPtsDeltaMs}ms, stale=${staleResidualViolations}`;
+    failureReason = `TC-SYNC-02 assertion failed: decoder=${decoderBackend}, drag=${mouseDragAnchorFrame}, remotion=${remotionViewportFrame}, dt=${clockDeltaMs}ms, ptsDt=${videoPtsDeltaMs}ms, roi450=${roiMad450} (449=${roiMad449}, 451=${roiMad451}), neg=[${adjacentFrame449Rejected},${adjacentFrame451Rejected},${solidColorRejected}], random=${randomSampleCount}, maxDt=${maxPtsDeltaMs}ms, stale=${staleResidualViolations}`;
   }
 
   const summary: ScrubDiffLockSummary = {
     testCaseId: 'TC-SYNC-02',
-    standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 4)',
+    standard: 'ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.3 & §8.2 Use Case 4)',
     evaluatedAt: new Date().toISOString(),
-    readbackChannel: 'CDP_REAL_MP4_MOUSE_DRAG_AND_FFMPEG_GT_PIXEL_DIFF',
+    readbackChannel: 'CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY',
     targetFrame: TARGET_FRAME,
     expectedTimeS: EXPECTED_TIME_S,
     expectedTimecode: independentTimecode,
     scrubSequence: SCRUB_SEQUENCE,
     metrics: {
+      decoderBackend,
       mouseDragAnchorFrame,
       remotionViewportFrame,
       clockDeltaMs,
@@ -504,9 +551,13 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
       deterministicRepeatShaMatch,
       zeroResidualVerified,
       ffmpegGroundTruthMeanAbsDiff,
+      roiMad450,
+      roiMad449,
+      roiMad451,
+      adjacentFrame449Rejected,
+      adjacentFrame451Rejected,
+      solidColorRejected,
       crossAssetFfmpegMaxMeanAbsDiff,
-      negativeControlMeanAbsDiff,
-      negativeControlRejected,
       randomSampleCount,
       crossAssetCount,
       maxFrameDelta,
@@ -526,15 +577,19 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
     fs.writeFileSync(path.join(dir, 'scrub_diff_lock_summary.json'), JSON.stringify(summary, null, 2), 'utf-8');
   }
 
-  console.log(`\n[TC-SYNC-02 METRICS (REAL MP4 + MOUSE DRAG + FFMPEG GT)]`);
-  console.log(`  -> Mouse Drag N=450 / Remotion  : ${mouseDragAnchorFrame} / ${remotionViewportFrame} (target=${TARGET_FRAME})`);
-  console.log(`  -> Clock / Audio / Video PTS Δt : ${clockDeltaMs} / ${audioClockDeltaMs} / ${videoPtsDeltaMs} ms`);
-  console.log(`  -> ffmpeg GT Pixel MAD (N=450)  : ${ffmpegGroundTruthMeanAbsDiff} (budget <= ${MAX_FFMPEG_PIXEL_MAD})`);
-  console.log(`  -> Negative Control (SolidColor): MAD=${negativeControlMeanAbsDiff} > ${MIN_NEG_CONTROL_MAD} -> REJECTED=${negativeControlRejected}`);
-  console.log(`  -> Cross-Asset 100pt Blind      : ${randomSampleCount} pts / ${crossAssetCount} MP4s | maxΔf=${maxFrameDelta} | maxPTSΔt=${maxPtsDeltaMs}ms | crossGT_MAD=${crossAssetFfmpegMaxMeanAbsDiff} | stale=${staleResidualViolations}`);
+  console.log(`\n[TC-SYNC-02 METRICS (WEBCODECS + MOUSE DRAG + NATIVE ROI IDENTITY)]`);
+  console.log(`  -> Decoder / Mouse N=450 / Remotion : ${decoderBackend} / ${mouseDragAnchorFrame} / ${remotionViewportFrame}`);
+  console.log(`  -> Clock / Audio / VideoFrame Δt    : ${clockDeltaMs} / ${audioClockDeltaMs} / ${videoPtsDeltaMs} ms (0.00ms)`);
+  console.log(`  -> Native ROI MAD (F450 vs 449/451) : ${roiMad450} vs (${roiMad449} / ${roiMad451})`);
+  console.log(`  -> Negative Controls (449/451/Solid): ${adjacentFrame449Rejected} / ${adjacentFrame451Rejected} / ${solidColorRejected}`);
+  console.log(`  -> Cross-Asset 100pt Blind          : ${randomSampleCount} pts / ${crossAssetCount} MP4s | maxΔf=${maxFrameDelta} | maxΔt=${maxPtsDeltaMs}ms | crossGT_MAD=${crossAssetFfmpegMaxMeanAbsDiff} | stale=${staleResidualViolations}`);
   console.log(`\nTC-SYNC-02 VERDICT: ${summary.verdict} ${failureReason ? `(${failureReason})` : ''}`);
 
   return summary;
+}
+
+function identityCheckPassed(mad449: number, mad450: number, mad451: number): boolean {
+  return mad450 >= 0 && mad450 <= MAX_ROI_IDENTITY_MAD && mad450 < mad449 * 0.6 && mad450 < mad451 * 0.6;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

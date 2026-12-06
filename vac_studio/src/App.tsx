@@ -58,6 +58,7 @@ export function App() {
   const [timelineZoom, setTimelineZoom] = useState(100);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
   const refDiffCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const refRoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const refVideoRef = useRef<HTMLVideoElement | null>(null);
   const scrubCtrlRef = useRef<ReturnType<typeof createScrubDiffController> | null>(null);
   const visGuardRef = useRef<ReturnType<typeof createVisibilityGuard> | null>(null);
@@ -82,6 +83,7 @@ export function App() {
       totalFrames: 900,
       getVideo: () => refVideoRef.current,
       getCanvas: () => refDiffCanvasRef.current,
+      getRoiCanvas: () => refRoiCanvasRef.current,
       seekClock: (frame) => clock.seek(frame),
       seekRemotion: seekRemotionDirect,
       setClockTotalFrames: (n) => clock.setTotalFrames(n),
@@ -101,6 +103,8 @@ export function App() {
 
     (window as any).__VAC_GET_MASTER_CLOCK_TIME_S__ = () => clock.getCurrentTime();
     (window as any).__VAC_GET_MASTER_CLOCK_TIME_AT_MS__ = (nowMs: number) => clock.getCurrentTimeAt(nowMs);
+    (window as any).__VAC_GET_AUDIO_CLOCK_AT_DISPLAY_MS__ = (expectedDisplayTimeMs: number) =>
+      clock.getAudioTimeAtDisplayMs(expectedDisplayTimeMs);
     (window as any).__VAC_GET_MASTER_CLOCK_STATE__ = () => clock.getState();
     (window as any).__VAC_SELECT_DIFF_ASSET__ = async (
       assetId: string,
@@ -147,6 +151,7 @@ export function App() {
       visGuardRef.current = null;
       delete (window as any).__VAC_GET_MASTER_CLOCK_TIME_S__;
       delete (window as any).__VAC_GET_MASTER_CLOCK_TIME_AT_MS__;
+      delete (window as any).__VAC_GET_AUDIO_CLOCK_AT_DISPLAY_MS__;
       delete (window as any).__VAC_GET_MASTER_CLOCK_STATE__;
       delete (window as any).__VAC_SELECT_DIFF_ASSET__;
       delete (window as any).__VAC_SCRUB_TO_FRAME__;
@@ -1060,6 +1065,21 @@ export function App() {
           position: 'fixed',
           width: 320,
           height: 180,
+          opacity: 0.001,
+          pointerEvents: 'none',
+          left: 0,
+          top: 0
+        }}
+      />
+      <canvas
+        id="vac-ref-roi-canvas"
+        ref={refRoiCanvasRef}
+        width={520}
+        height={140}
+        style={{
+          position: 'fixed',
+          width: 520,
+          height: 140,
           opacity: 0.001,
           pointerEvents: 'none',
           left: 0,

@@ -47,7 +47,6 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   let frozenFrame = 0;
   let rvfcId: number | null = null;
   let integralErrorS = 0;
-  let rvfcCountAfterResume = 0;
   let lastVideoMediaTime = -1;
   let disposed = false;
 
@@ -90,7 +89,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     const video = getVideo();
     if (!video || typeof (video as any).requestVideoFrameCallback !== 'function') return;
 
-    const onVideoFrame = (_now: number, metadata: { mediaTime: number; presentationTime: number }) => {
+    const onVideoFrame = (_now: number, metadata: { mediaTime: number; presentationTime: number; expectedDisplayTime: number }) => {
       if (disposed || samplingSuspended || clock.getState() !== 'PLAYING' || (typeof document !== 'undefined' && document.hidden)) {
         rvfcId = null;
         return;
@@ -102,21 +101,20 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       }
       lastVideoMediaTime = metadata.mediaTime;
 
-      rvfcCountAfterResume++;
-      const tVideoS = video.currentTime;
-      if (rvfcCountAfterResume <= 2) {
-        clock.seekTimeS(tVideoS);
-      }
-
       const fps = clock.getFps();
-      const tAudioS = clock.getCurrentTime();
+      // Independent audio hardware output timestamp extrapolated to expectedDisplayTime (never rewrite Master Clock!)
+      const audioSample = clock.getAudioTimeAtDisplayMs(metadata.expectedDisplayTime);
+      const tAudioS = audioSample.timeS;
+      const tVideoS = metadata.mediaTime;
       const errorS = tVideoS - tAudioS;
 
-      // Canonical TC-SYNC-01 PI-servo (Kp=6.0, Ki=0.8, rate=[0.95, 1.05], antiWindup=[-0.02, 0.02])
-      if (Math.abs(errorS) > 0.0025) {
+      // Slave <video> PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8)
+      if (Math.abs(errorS) > 0.005) {
         integralErrorS = Math.max(-0.02, Math.min(0.02, integralErrorS + errorS * (1 / fps)));
-        const targetRate = Math.max(0.95, Math.min(1.05, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
-        if (Math.abs(targetRate - video.playbackRate) > 0.002) {
+        const maxRate = Math.abs(errorS) > 0.008 ? 1.15 : 1.05;
+        const minRate = Math.abs(errorS) > 0.008 ? 0.85 : 0.95;
+        const targetRate = Math.max(minRate, Math.min(maxRate, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
+        if (Math.abs(targetRate - video.playbackRate) > 0.005) {
           video.playbackRate = targetRate;
         }
       } else if (video.playbackRate !== 1.0) {
@@ -185,15 +183,44 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         });
       }
       drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
-      rvfcCountAfterResume = 0;
       lastVideoMediaTime = -1;
-      clock.seekTimeS(video.currentTime);
-      clock.playSync(false);
-      onResumeUi?.();
-      startRvfc();
       try {
         await video.play();
       } catch {}
+      let firstDisplayMs: number | undefined;
+      let firstMediaTimeS: number | undefined;
+      if (typeof (video as any).requestVideoFrameCallback === 'function') {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          let seen = 0;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 120);
+          const onFirst = (_now: number, meta: { mediaTime: number; expectedDisplayTime: number }) => {
+            seen++;
+            firstDisplayMs = meta.expectedDisplayTime;
+            firstMediaTimeS = meta.mediaTime;
+            if (seen >= 2 || meta.mediaTime > targetTimeS + 0.005) {
+              finish();
+            } else {
+              (video as any).requestVideoFrameCallback(onFirst);
+            }
+          };
+          (video as any).requestVideoFrameCallback(onFirst);
+        });
+      }
+      if (typeof firstMediaTimeS === 'number') {
+        clock.seekTimeS(firstMediaTimeS);
+      } else {
+        clock.seek(targetFrame);
+      }
+      clock.playSync(false, firstDisplayMs);
+      onResumeUi?.();
+      startRvfc();
       return;
     }
 
@@ -232,10 +259,13 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   const handleVisibilityChange = () => {
     if (typeof document === 'undefined') return;
     if (document.hidden) {
+      if (clock.getState() !== 'PLAYING') {
+        return;
+      }
       samplingSuspended = true;
       const currentFrame = clock.getCurrentFrame();
       pauseBothStreamsAt(currentFrame);
-    } else {
+    } else if (samplingSuspended) {
       // Re-calibrate both streams to exact frozenFrame upon returning to foreground
       const fps = clock.getFps();
       clock.seek(frozenFrame);
@@ -267,8 +297,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       if (clock.getState() === 'PLAYING') {
         pauseBothStreamsAt(clock.getCurrentFrame());
       } else {
-        const resumeFrame = samplingSuspended ? frozenFrame : clock.getCurrentFrame();
-        await alignAndStartBothStreams(resumeFrame);
+        await alignAndStartBothStreams(clock.getCurrentFrame());
       }
     },
 
