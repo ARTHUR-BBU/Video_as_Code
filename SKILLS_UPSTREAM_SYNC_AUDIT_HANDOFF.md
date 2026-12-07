@@ -1,4 +1,4 @@
-# Codex 独立审计交接报告：上游 Skill 维护通道与 `ibelick/skills` 整合
+# Codex 独立复审交接报告（v2 整改闭环）：上游 Skill 维护通道与 `ibelick/skills` 整合
 
 - **交付分支**：`feat/skills-upstream-sync-and-ibelick`
 - **基线分支**：`main` (`2d795cc`)
@@ -8,64 +8,47 @@
 
 ---
 
-## 一、 交付清单
+## 一、 针对首轮审计 4 项阻断的整改闭环
 
-### 1. 上游 Skill 定期维护与升级通道
-- [skills-upstreams.v1.json](file:///F:/Video_as_Code_skills_sync/skills/schemas/skills-upstreams.v1.json)：上游溯源与摘要锁文件 JSON Schema（`additionalProperties: false`、`sha256`、`lf-utf8` 规范化）。
-- [upstreams.lock.json](file:///F:/Video_as_Code_skills_sync/skills/upstreams.lock.json)：全量纳管 **12 条记录**（11 个本地 Skill + 1 条 `absorbed-rules` 吸收规则），覆盖 `cinetic`、`motion2code`、`taste-skill`、`earshot`、`motion-video-director`、`motion-video-deconstruct`、`real-sound` 以及本次新增的 5 个 `ibelick/skills` 条目（全部锁定不可变提交 `aa3806d9817883d1c9d7a0a31d14d22d2da06571`，MIT 协议）。
-- [sync_upstream_skills.py](file:///F:/Video_as_Code_skills_sync/skills/motion-video-director/scripts/sync_upstream_skills.py)：纯 Python 标准库同步引擎，支持：
-  - `verify`：离线核验 Schema、本地文件存在性及 LF 规范化 SHA-256 摘要；
-  - `check [--skill <id>] [--json] [--fail-on-updates]`：对比上游最新提交与文件摘要（内置 `git ls-remote` 无速率限制回退 + 单次运行缓存）；
-  - `diff <skill>`：输出本地与上游最新版的 unified diff 并提示受保护的 `local_patches`；
-  - `upgrade <skill> [--apply] [--accept-staged]`：默认 dry-run；`--apply` 对 `mirror` 直接覆写升级并触发 `audit_skills.py`，对 `adapted-fork` / `absorbed-rules` 安全暂存至 `skills/.upgrade-staging/<id>/`（已加入 `.gitignore`）以防覆盖本地补丁。
-- [audit_skills.py](file:///F:/Video_as_Code_skills_sync/skills/motion-video-director/scripts/audit_skills.py)：新增 **规则 A7**（强制校验 `upstreams.lock.json` 溯源与摘要完整性）及新增槽位的 A1 互斥 `disambiguation` 检查，门禁升级为 **6/6**（`A1/A2/A3/A4/A6/A7`）。
-- [package.json](file:///F:/Video_as_Code_skills_sync/vac_studio/package.json)：新增 `skills:verify` 与 `skills:check-updates` 命令入口。
-
-### 2. 第一批整合的 `ibelick/skills` 能力（Plan A，锁定 `aa3806d9817883d1c9d7a0a31d14d22d2da06571`）
-- `skills/filming-software/SKILL.md`（`mirror`）：3D 设备屏幕实拍、运镜、硬切与逐帧渲染 MP4 规范。
-- `skills/photographing-software/SKILL.md`（`mirror`）：Three.js 3D 景深与室内布光软件实拍静帧规范。
-- `skills/device-frames/SKILL.md`（`mirror`）：跨设备硬件几何与 2D CSS/SVG 框规范。
-- `skills/extract-taste/`（`mirror`，含 `SKILL.md`、`measure.mjs`、`canvas/canvas.js`、`canvas/index.html`）：从 URL/图片/视频提取色板、字体、hover 动效并生成可实时编辑的 `taste/<slug>/index.html`。
-- `skills/motion-video-director/SKILL.md`（吸收 `fixing-motion-performance`，`absorbed-rules`）：在 §1.4 固化合成器优先、禁同帧读写交错、禁轮询/失控 rAF、CSS 变量与图层提升铁律，并在 §5 映射表补充新能力。
-- 同步更新 [manifest.json](file:///F:/Video_as_Code_skills_sync/skills/manifest.json)（`v1.3.0`，11 槽位）、[ROUTER.md](file:///F:/Video_as_Code_skills_sync/skills/ROUTER.md)（11 槽位路由表 + §4 上游维护协议）与 [DEPENDENCIES.md](file:///F:/Video_as_Code_skills_sync/DEPENDENCIES.md)。
+| 首轮阻断项 | 整改措施 | 关键文件 |
+| :--- | :--- | :--- |
+| **1. 升级失败留下已改写的文件与锁** | ① `mirror` 升级前对目标文件与 `upstreams.lock.json` 做字节级快照；`audit_skills.py` 失败或异常时原子回滚并退出 `1`。<br>② `adapted-fork` / `absorbed-rules` 暂存时记录 `pre_stage_local_digests` 与 `upstream_changed_files`；若上游有变更但本地目标文件未改动，**拒绝** `--accept-staged`（除非显式 `--no-local-changes-needed --reason "..."`），且审计失败时回滚锁并保留暂存目录。 | [sync_upstream_skills.py](file:///F:/Video_as_Code_skills_sync/skills/motion-video-director/scripts/sync_upstream_skills.py) |
+| **2. A7 未执行 Schema、文件覆盖与 `upstream_digests` 比对** | ① `verify_lockfile` 严格执行 `skills-upstreams.v1.json`（含 `additionalProperties: false`、`digest_algorithm` / `normalization` / `origin_type` / `integration_mode` 枚举、`track_all_files` 布尔必选、`license_file` 存在性）。<br>② `track_all_files: true` 时递归扫描 `skills/<local_skill>/`，任何未登记文件直接报 `[A7]` 退出 `1`。<br>③ 为 `cinetic` / `motion2code` / `taste-skill` / `earshot` / `extract-taste` 补齐 `upstream_digests`，`check` 按 `upstream_digests` 比对上游，`motion2code@0f003288` 准确报 `UP_TO_DATE`。 | [skills-upstreams.v1.json](file:///F:/Video_as_Code_skills_sync/skills/schemas/skills-upstreams.v1.json)<br>[upstreams.lock.json](file:///F:/Video_as_Code_skills_sync/skills/upstreams.lock.json) |
+| **3. `extract-taste/measure.mjs` 本机 Windows Chrome/Edge 失败** | 在 `withPage()` 中针对 `win32` 改用 `--remote-debugging-port=0` + `stderr` 解析 `ws://` + Node 原生 `WebSocket`（保留非 Windows 的 `--remote-debugging-pipe`），将 `extract-taste` 标记为 `adapted-fork` 并记录 `local_patches` 与双端摘要。Windows Chrome（`28985 B`）与 Edge（`28983 B`）实测均生成合法 PNG（`89 50 4E 47`），`No console errors.`。 | [measure.mjs](file:///F:/Video_as_Code_skills_sync/skills/extract-taste/measure.mjs) |
+| **4. 缺少 `ibelick/skills` 完整 MIT 声明** | 原样引入上游 `aa3806d9` 的 `LICENSE` 至 `skills/LICENSES/ibelick-skills.MIT.LICENSE`，并在 `upstreams.lock.json` 全部 5 条 `ibelick/skills` 记录与 `DEPENDENCIES.md` 中绑定 `license_file` 且纳入 A7 校验。 | [ibelick-skills.MIT.LICENSE](file:///F:/Video_as_Code_skills_sync/skills/LICENSES/ibelick-skills.MIT.LICENSE)<br>[DEPENDENCIES.md](file:///F:/Video_as_Code_skills_sync/DEPENDENCIES.md) |
 
 ---
 
-## 二、 Codex 独立复核命令
-
-请在独立工作树检出 `skills-upstream-sync-delivery` 后依次执行：
+## 二、 Codex 独立复审命令
 
 ```bash
-# 1. 全量治理门禁（A1/A2/A3/A4/A6/A7，预期退出 0，输出 SKILLS_AUDIT_PASSED (6/6)）
+# 1. 全量治理门禁（A1/A2/A3/A4/A6/A7，预期退出 0，SKILLS_AUDIT_PASSED (6/6)）
 python skills/motion-video-director/scripts/audit_skills.py
 
-# 2. 离线锁文件与摘要核验（预期退出 0，12 entries）
+# 2. 离线锁文件 Schema / 许可证 / 文件覆盖 / 摘要核验（预期退出 0，12 entries）
 python skills/motion-video-director/scripts/sync_upstream_skills.py verify
 
-# 3. 实时上游检查（预期退出 0，零 UPSTREAM_ERROR；5 个 ibelick 条目均为 UP_TO_DATE @ aa3806d9）
+# 3. 实时上游检查（预期退出 0；motion2code 与 5 个 ibelick 条目均为 UP_TO_DATE）
 python skills/motion-video-director/scripts/sync_upstream_skills.py check
 
-# 4. 上游差异与 dry-run 升级检查（预期均退出 0，无差异、不改写文件）
-python skills/motion-video-director/scripts/sync_upstream_skills.py diff device-frames
-python skills/motion-video-director/scripts/sync_upstream_skills.py upgrade device-frames
-
-# 5. 新增 JS 脚本语法检查（预期退出 0）
-node --check skills/extract-taste/measure.mjs
-
-# 6. 负向篡改对抗测试（预期篡改后 audit_skills.py 报 [A7] digest mismatch 并退出 1，还原后退出 0）
-python -c "from pathlib import Path; p=Path('skills/device-frames/SKILL.md'); orig=p.read_bytes(); p.write_bytes(orig+b'\n<!-- tamper -->'); import subprocess,sys; r=subprocess.run([sys.executable,'skills/motion-video-director/scripts/audit_skills.py']); p.write_bytes(orig); print('TAMPER_EXIT=', r.returncode); sys.exit(0 if r.returncode==1 else 1)"
+# 4. Windows 真浏览器截图实测（预期退出 0，生成合法 PNG 且无 console error）
+node skills/extract-taste/measure.mjs --help
+# 生成测试页并截图：
+node skills/extract-taste/measure.mjs shot <local_html_path> <out_png_path>
 ```
 
 ---
 
-## 三、 本轮实测结果摘要
+## 三、 本轮实测结果摘要（含 5 项对抗负控）
 
 | 检查项 | 实测结果 | 退出码 |
 | :--- | :--- | :---: |
-| `audit_skills.py`（A1/A2/A3/A4/A6/A7） | `SKILLS_AUDIT_PASSED (6/6)`，11 槽位 1:1 对齐 | `0` |
-| `sync_upstream_skills.py verify` | `skills/upstreams.lock.json verified (12 entries)` | `0` |
-| `sync_upstream_skills.py check` | 零 `UPSTREAM_ERROR`；5 项 `ibelick/skills` 均为 `UP_TO_DATE` (`aa3806d9`)；历史 4 项准确识别上游演进/本地差异 | `0` |
-| `sync_upstream_skills.py diff device-frames` | `No differences found.` | `0` |
-| `sync_upstream_skills.py upgrade device-frames` | `[DRY-RUN]` 正常输出，未修改文件 | `0` |
-| `node --check skills/extract-taste/measure.mjs` | 语法通过 | `0` |
-| 负向篡改对抗测试（修改 `device-frames/SKILL.md`） | `[A7] device-frames: digest mismatch` | `1`（还原后 `0`） |
+| `audit_skills.py`（A1–A7） | `SKILLS_AUDIT_PASSED (6/6)` | `0` |
+| `sync_upstream_skills.py verify` | `12 entries` 全部通过（含 Schema、`license_file`、`track_all_files`） | `0` |
+| `sync_upstream_skills.py check` | 零错误；`motion2code` 及 5 项 `ibelick/skills` 均为 `UP_TO_DATE` | `0` |
+| `measure.mjs shot`（Chrome + Edge） | Chrome `28985 B` / Edge `28983 B` 合法 PNG（`89 50 4E 47`），无报错 | `0` |
+| **负控 1**：镜像升级注入缺头 `SKILL.md` | 审计失败后自动 `[ROLLBACK]`，原 `SKILL.md` 与 `upstreams.lock.json` 字节不变 | `1` |
+| **负控 2**：`cinetic` 未合并直接 `--accept-staged` | `[REFUSED]` 拒绝结案，锁文件未推进，`.upgrade-staging/cinetic` 保留 | `1` |
+| **负控 3**：锁文件改为 `md5` + 非法规范化 + 多余字段 | `verify` 与 `audit_skills.py` 均拒绝 | `1` |
+| **负控 4**：删除 `extract-taste` 中 `measure.mjs` 摘要 | `audit_skills.py` 捕获 `[A7]` 未追踪文件并拒绝 | `1` |
+| **负控 5**：篡改 `device-frames/SKILL.md` | `audit_skills.py` 捕获 `[A7] digest mismatch` 并拒绝 | `1` |

@@ -19,6 +19,7 @@
           "local_skill",
           "origin_type",
           "integration_mode",
+          "track_all_files",
           "upstream",
           "pinned_commit",
           "file_digests",
@@ -37,6 +38,8 @@
             "type": "string",
             "enum": ["mirror", "adapted-fork", "absorbed-rules", "native"]
           },
+          "track_all_files": { "type": "boolean" },
+          "license_file": { "type": "string", "minLength": 1 },
           "upstream": {
             "type": ["object", "null"],
             "required": ["repo", "branch", "path", "license"],

@@ -44,43 +44,92 @@ async function withPage(fn) {
   const chrome = findChrome()
   if (!chrome) throw new Error('No Chrome, Chromium, Edge or Brave found. Install one, or set CHROME_PATH to its binary.')
   const profile = mkdtempSync(join(tmpdir(), 'taste-'))
-  const browser = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--hide-scrollbars', '--mute-audio', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
-  const input = browser.stdio[3]
-  const output = browser.stdio[4]
+  const useWebSocket = process.platform === 'win32'
+  const args = [
+    '--headless=new',
+    `--user-data-dir=${profile}`,
+    useWebSocket ? '--remote-debugging-port=0' : '--remote-debugging-pipe',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-sync',
+    '--hide-scrollbars',
+    '--mute-audio',
+    'about:blank',
+  ]
+  const browser = spawn(chrome, args, {
+    stdio: useWebSocket ? ['ignore', 'ignore', 'pipe', 'ignore', 'ignore'] : ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+  })
   const pending = new Map()
   const waiters = new Map()
   const errors = []
   let id = 0
-  let buf = []
-  output.on('data', (chunk) => {
-    let from = 0
-    for (let at = chunk.indexOf(0); at >= 0; at = chunk.indexOf(0, from)) {
-      buf.push(chunk.subarray(from, at))
-      const msg = JSON.parse(Buffer.concat(buf).toString('utf8'))
-      buf = []
-      from = at + 1
-      if (msg.method === 'Runtime.exceptionThrown') errors.push(String(msg.params?.exceptionDetails?.exception?.description ?? msg.params?.exceptionDetails?.text).split('\n')[0])
-      if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params?.type)) errors.push((msg.params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300))
-      if (msg.method) {
-        const w = waiters.get(msg.method)
-        if (w) {
-          waiters.delete(msg.method)
-          w.forEach((f) => f())
-        }
+  let ws = null
+
+  const handleMessage = (rawMsg) => {
+    const msg = JSON.parse(rawMsg)
+    if (msg.method === 'Runtime.exceptionThrown') errors.push(String(msg.params?.exceptionDetails?.exception?.description ?? msg.params?.exceptionDetails?.text).split('\n')[0])
+    if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params?.type)) errors.push((msg.params.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300))
+    if (msg.method) {
+      const w = waiters.get(msg.method)
+      if (w) {
+        waiters.delete(msg.method)
+        w.forEach((f) => f())
       }
-      const p = msg.id === undefined ? undefined : pending.get(msg.id)
-      if (!p) continue
-      pending.delete(msg.id)
-      if (msg.error) p.fail(new Error(msg.error.message))
-      else p.ok(msg.result ?? {})
     }
-    buf.push(chunk.subarray(from))
-  })
+    const p = msg.id === undefined ? undefined : pending.get(msg.id)
+    if (!p) return
+    pending.delete(msg.id)
+    if (msg.error) p.fail(new Error(msg.error.message))
+    else p.ok(msg.result ?? {})
+  }
+
+  let sendTransport
+  if (useWebSocket) {
+    const wsUrl = await new Promise((ok, fail) => {
+      let stderrBuf = ''
+      let settled = false
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; fail(new Error(`Timed out waiting for DevTools WebSocket URL. stderr=${stderrBuf.slice(0, 400)}`)) }
+      }, 15_000)
+      browser.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString('utf8')
+        const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s\r\n]+)/)
+        if (m && !settled) { settled = true; clearTimeout(timer); ok(m[1]) }
+      })
+      browser.once('exit', (code) => {
+        if (!settled) { settled = true; clearTimeout(timer); fail(new Error(`Browser exited (${code}) before DevTools WebSocket ready. stderr=${stderrBuf.slice(0, 400)}`)) }
+      })
+    })
+    ws = new WebSocket(wsUrl)
+    await new Promise((ok, fail) => {
+      ws.addEventListener('open', () => ok(), { once: true })
+      ws.addEventListener('error', (e) => fail(new Error(`DevTools WebSocket error: ${e?.message ?? 'connection failed'}`)), { once: true })
+    })
+    ws.addEventListener('message', (ev) => handleMessage(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString('utf8')))
+    sendTransport = (payload) => ws.send(JSON.stringify(payload))
+  } else {
+    const input = browser.stdio[3]
+    const output = browser.stdio[4]
+    let buf = []
+    output.on('data', (chunk) => {
+      let from = 0
+      for (let at = chunk.indexOf(0); at >= 0; at = chunk.indexOf(0, from)) {
+        buf.push(chunk.subarray(from, at))
+        handleMessage(Buffer.concat(buf).toString('utf8'))
+        buf = []
+        from = at + 1
+      }
+      buf.push(chunk.subarray(from))
+    })
+    sendTransport = (payload) => input.write(JSON.stringify(payload) + '\0')
+  }
+
   let session
   const raw = (method, params = {}, sessionId) =>
     new Promise((ok, fail) => {
       pending.set(++id, { ok, fail })
-      input.write(JSON.stringify({ id, method, params, sessionId }) + '\0')
+      sendTransport({ id, method, params, sessionId })
     })
   const send = (method, params = {}) => raw(method, params, session)
   const events = (method) => new Promise((ok) => waiters.set(method, [...(waiters.get(method) ?? []), ok]))
@@ -91,6 +140,7 @@ async function withPage(fn) {
     await send('Runtime.enable')
     return await fn(send, events, errors)
   } finally {
+    try { ws?.close() } catch {}
     browser.kill()
     await new Promise((r) => setTimeout(r, 300))
     try {

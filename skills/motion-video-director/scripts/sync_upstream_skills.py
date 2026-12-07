@@ -4,12 +4,14 @@ Upstream Skill Provenance, Digest Verification, and Upgrade Channel.
 
 Manages all skills registered in `skills/upstreams.lock.json` against
 `skills/schemas/skills-upstreams.v1.json`:
-  - verify  : Offline-safe integrity & provenance verification (also called by audit_skills.py A7).
+  - verify  : Offline-safe schema, provenance, license, file-coverage & digest verification (A7).
   - check   : Query GitHub upstream commits & raw file digests against pinned lockfile state.
   - diff    : Show unified diff between upstream latest files and local files.
-  - upgrade : Dry-run by default; `--apply` updates `mirror` skills in place or stages
-              `adapted-fork`/`absorbed-rules` under `skills/.upgrade-staging/<id>/`;
-              `--accept-staged` finalizes lockfile after manual merge & runs audit_skills.py.
+  - upgrade : Dry-run by default; `--apply` atomically updates `mirror` skills (rolling back
+              all files and lockfile on audit failure) or stages `adapted-fork`/`absorbed-rules`
+              under `skills/.upgrade-staging/<id>/`; `--accept-staged` requires verified local
+              merge changes (or explicit `--no-local-changes-needed --reason ...`) and rolls back
+              on audit failure.
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ from typing import Any
 USER_AGENT = "video-as-code-skill-sync"
 HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+REPO_RE = re.compile(r"^[^/]+/[^/]+$")
+IGNORED_PARTS = {"__pycache__", ".git", ".DS_Store"}
 
 
 def repo_root() -> Path:
@@ -77,7 +81,11 @@ def http_get_bytes(url: str, accept: str = "application/octet-stream", timeout: 
         return resp.read()
 
 
-def fetch_latest_commit(repo: str, branch: str, cache: dict[tuple[str, str], dict[str, str]] | None = None) -> dict[str, str]:
+def fetch_latest_commit(
+    repo: str,
+    branch: str,
+    cache: dict[tuple[str, str], dict[str, str]] | None = None,
+) -> dict[str, str]:
     key = (repo, branch)
     if cache is not None and key in cache:
         return cache[key]
@@ -96,7 +104,6 @@ def fetch_latest_commit(repo: str, branch: str, cache: dict[tuple[str, str], dic
         pass
 
     if result is None:
-        # Rate-limit-free fallback via git ls-remote
         proc = subprocess.run(
             ["git", "ls-remote", f"https://github.com/{repo}.git", f"refs/heads/{branch}"],
             capture_output=True,
@@ -128,8 +135,19 @@ def tracked_upstream_files(entry: dict[str, Any]) -> list[str]:
     return sorted(entry.get("file_digests", {}).keys())
 
 
+def list_skill_files(skill_dir: Path) -> set[str]:
+    found: set[str] = set()
+    for p in skill_dir.rglob("*"):
+        if not p.is_file():
+            continue
+        if any(part in IGNORED_PARTS for part in p.parts) or p.suffix == ".pyc":
+            continue
+        found.add(p.relative_to(skill_dir).as_posix())
+    return found
+
+
 def verify_lockfile(root: Path) -> list[str]:
-    """Offline-safe A7 provenance and digest verification."""
+    """Offline-safe A7 schema, provenance, license, coverage & digest verification."""
     errors: list[str] = []
     lp = lockfile_path(root)
     if not lp.exists():
@@ -140,46 +158,128 @@ def verify_lockfile(root: Path) -> list[str]:
     except Exception as exc:
         return [f"[A7] Invalid JSON in {lp}: {exc}"]
 
-    schema_rel = lock.get("$schema", "")
-    if not schema_rel or schema_rel.startswith("http"):
-        errors.append(f"[A7] upstreams.lock.json $schema must be a local relative path, got {schema_rel!r}")
-    else:
-        schema_file = (lp.parent / schema_rel).resolve()
-        if not schema_file.exists():
-            errors.append(f"[A7] upstreams.lock.json $schema missing on disk: {schema_file}")
+    if not isinstance(lock, dict):
+        return ["[A7] upstreams.lock.json root must be a JSON object"]
 
-    entries = lock.get("entries", [])
+    schema_rel = lock.get("$schema", "")
+    if not schema_rel or not isinstance(schema_rel, str) or schema_rel.startswith("http"):
+        return [f"[A7] upstreams.lock.json $schema must be a local relative path, got {schema_rel!r}"]
+    schema_file = (lp.parent / schema_rel).resolve()
+    if not schema_file.exists():
+        return [f"[A7] upstreams.lock.json $schema missing on disk: {schema_file}"]
+
+    schema = json.loads(schema_file.read_text(encoding="utf-8"))
+
+    # Enforce root schema: required keys, additionalProperties: false, enum values
+    root_req = set(schema.get("required", []))
+    root_allowed = set(schema.get("properties", {}).keys())
+    missing_root = sorted(root_req - set(lock.keys()))
+    if missing_root:
+        errors.append(f"[A7] upstreams.lock.json missing required root keys: {missing_root}")
+    if schema.get("additionalProperties") is False:
+        extra_root = sorted(set(lock.keys()) - root_allowed)
+        if extra_root:
+            errors.append(f"[A7] upstreams.lock.json contains disallowed extra root keys: {extra_root}")
+
+    algo_enum = schema["properties"]["digest_algorithm"]["enum"]
+    norm_enum = schema["properties"]["normalization"]["enum"]
+    if lock.get("digest_algorithm") not in algo_enum:
+        errors.append(f"[A7] Invalid digest_algorithm {lock.get('digest_algorithm')!r}; expected {algo_enum}")
+    if lock.get("normalization") not in norm_enum:
+        errors.append(f"[A7] Invalid normalization {lock.get('normalization')!r}; expected {norm_enum}")
+
+    entries = lock.get("entries")
     if not isinstance(entries, list) or not entries:
         return errors + ["[A7] upstreams.lock.json must contain a non-empty 'entries' array"]
+
+    item_schema = schema["properties"]["entries"]["items"]
+    entry_req = set(item_schema.get("required", []))
+    entry_allowed = set(item_schema.get("properties", {}).keys())
+    origin_enum = item_schema["properties"]["origin_type"]["enum"]
+    mode_enum = item_schema["properties"]["integration_mode"]["enum"]
+    up_schema = item_schema["properties"]["upstream"]
+    up_req = set(up_schema.get("required", []))
+    up_allowed = set(up_schema.get("properties", {}).keys())
 
     seen_ids: set[str] = set()
     registered_local_skills: set[str] = set()
 
-    for entry in entries:
-        eid = entry.get("id", "<unknown>")
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            errors.append(f"[A7] entries[{idx}] must be an object")
+            continue
+
+        eid = entry.get("id", f"<entry[{idx}]>")
         if eid in seen_ids:
             errors.append(f"[A7] Duplicate entry id {eid!r} in upstreams.lock.json")
         seen_ids.add(eid)
 
+        missing_keys = sorted(entry_req - set(entry.keys()))
+        if missing_keys:
+            errors.append(f"[A7] {eid}: missing required keys {missing_keys}")
+        if item_schema.get("additionalProperties") is False:
+            extra_keys = sorted(set(entry.keys()) - entry_allowed)
+            if extra_keys:
+                errors.append(f"[A7] {eid}: disallowed extra keys {extra_keys}")
+
         local_skill = entry.get("local_skill", "")
         origin = entry.get("origin_type", "")
         mode = entry.get("integration_mode", "")
+        track_all = entry.get("track_all_files")
         upstream = entry.get("upstream")
         pinned = entry.get("pinned_commit")
 
-        if origin not in ("third-party", "in-repo", "external-spec"):
+        if origin not in origin_enum:
             errors.append(f"[A7] {eid}: invalid origin_type {origin!r}")
-        if mode not in ("mirror", "adapted-fork", "absorbed-rules", "native"):
+        if mode not in mode_enum:
             errors.append(f"[A7] {eid}: invalid integration_mode {mode!r}")
+        if not isinstance(track_all, bool):
+            errors.append(f"[A7] {eid}: track_all_files must be a boolean")
 
-        if mode != "absorbed-rules":
+        if mode != "absorbed-rules" and isinstance(local_skill, str) and local_skill:
             registered_local_skills.add(local_skill)
 
+        if upstream is not None:
+            if not isinstance(upstream, dict):
+                errors.append(f"[A7] {eid}: upstream must be an object or null")
+            else:
+                missing_up = sorted(up_req - set(upstream.keys()))
+                if missing_up:
+                    errors.append(f"[A7] {eid}: upstream missing required keys {missing_up}")
+                if up_schema.get("additionalProperties") is False:
+                    extra_up = sorted(set(upstream.keys()) - up_allowed)
+                    if extra_up:
+                        errors.append(f"[A7] {eid}: upstream has disallowed extra keys {extra_up}")
+                if not REPO_RE.match(str(upstream.get("repo", ""))):
+                    errors.append(f"[A7] {eid}: invalid upstream.repo {upstream.get('repo')!r}")
+
         if origin == "third-party":
-            if not isinstance(upstream, dict) or not all(upstream.get(k) for k in ("repo", "branch", "path", "license")):
-                errors.append(f"[A7] {eid}: third-party entry must define upstream.repo/branch/path/license")
+            if not isinstance(upstream, dict):
+                errors.append(f"[A7] {eid}: third-party entry must define upstream")
             if not isinstance(pinned, str) or not HEX40_RE.match(pinned):
                 errors.append(f"[A7] {eid}: third-party entry must have 40-char hex pinned_commit, got {pinned!r}")
+            if isinstance(upstream, dict) and upstream.get("repo") == "ibelick/skills" and not entry.get("license_file"):
+                errors.append(f"[A7] {eid}: ibelick/skills entry must declare license_file")
+        elif pinned is not None and (not isinstance(pinned, str) or not HEX40_RE.match(pinned)):
+            errors.append(f"[A7] {eid}: pinned_commit must be null or 40-char hex, got {pinned!r}")
+
+        lic_file = entry.get("license_file")
+        if lic_file is not None:
+            if not isinstance(lic_file, str) or not lic_file:
+                errors.append(f"[A7] {eid}: license_file must be a non-empty string")
+            else:
+                lic_path = root / lic_file
+                if not lic_path.exists() or lic_path.stat().st_size == 0:
+                    errors.append(f"[A7] {eid}: license_file missing or empty on disk: {lic_file}")
+
+        if not isinstance(entry.get("local_patches"), list) or not all(isinstance(x, str) for x in entry.get("local_patches", [])):
+            errors.append(f"[A7] {eid}: local_patches must be a list of strings")
+
+        if mode == "mirror":
+            if track_all is not True:
+                errors.append(f"[A7] {eid}: mirror entry must set track_all_files=true")
+            if entry.get("local_patches"):
+                errors.append(f"[A7] {eid}: mirror entry cannot have local_patches")
 
         if mode == "absorbed-rules":
             targets = entry.get("absorbed_into") or []
@@ -192,26 +292,45 @@ def verify_lockfile(root: Path) -> list[str]:
             if not up_digests:
                 errors.append(f"[A7] {eid}: absorbed-rules entry must record upstream_digests")
             for rel_f, dg in up_digests.items():
-                if not DIGEST_RE.match(dg):
+                if not isinstance(dg, str) or not DIGEST_RE.match(dg):
                     errors.append(f"[A7] {eid}: invalid upstream_digests format for {rel_f}: {dg!r}")
         else:
             digests = entry.get("file_digests") or {}
-            if not digests:
+            if not isinstance(digests, dict) or not digests:
                 errors.append(f"[A7] {eid}: file_digests cannot be empty for mode {mode!r}")
-            for rel_f, expected in digests.items():
-                if not DIGEST_RE.match(expected):
-                    errors.append(f"[A7] {eid}: invalid digest format for {rel_f}: {expected!r}")
-                    continue
-                disk_file = root / "skills" / local_skill / rel_f
-                if not disk_file.exists():
-                    errors.append(f"[A7] {eid}: tracked file missing on disk: {disk_file.relative_to(root)}")
-                    continue
-                actual = sha256_lf_bytes(disk_file.read_bytes())
-                if actual != expected:
-                    errors.append(
-                        f"[A7] {eid}: digest mismatch for skills/{local_skill}/{rel_f} "
-                        f"(lock={expected[:18]}... vs disk={actual[:18]}...)"
-                    )
+            else:
+                for rel_f, expected in digests.items():
+                    if not isinstance(expected, str) or not DIGEST_RE.match(expected):
+                        errors.append(f"[A7] {eid}: invalid digest format for {rel_f}: {expected!r}")
+                        continue
+                    disk_file = root / "skills" / local_skill / rel_f
+                    if not disk_file.exists():
+                        errors.append(f"[A7] {eid}: tracked file missing on disk: {disk_file.relative_to(root)}")
+                        continue
+                    actual = sha256_lf_bytes(disk_file.read_bytes())
+                    if actual != expected:
+                        errors.append(
+                            f"[A7] {eid}: digest mismatch for skills/{local_skill}/{rel_f} "
+                            f"(lock={expected[:18]}... vs disk={actual[:18]}...)"
+                        )
+                if mode == "adapted-fork" and origin == "third-party":
+                    up_digests = entry.get("upstream_digests") or {}
+                    missing_up_dg = sorted(set(digests.keys()) - set(up_digests.keys()))
+                    if missing_up_dg:
+                        errors.append(f"[A7] {eid}: adapted-fork missing upstream_digests for {missing_up_dg}")
+                    for rel_f, dg in up_digests.items():
+                        if not isinstance(dg, str) or not DIGEST_RE.match(dg):
+                            errors.append(f"[A7] {eid}: invalid upstream_digests format for {rel_f}: {dg!r}")
+
+            if track_all is True and local_skill:
+                skill_dir = root / "skills" / local_skill
+                if skill_dir.exists():
+                    on_disk = list_skill_files(skill_dir)
+                    untracked = sorted(on_disk - set(digests.keys()))
+                    if untracked:
+                        errors.append(
+                            f"[A7] {eid}: track_all_files=true but files on disk are missing from file_digests: {untracked}"
+                        )
 
     disk_skills = {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}
     unregistered = sorted(disk_skills - registered_local_skills)
@@ -235,6 +354,20 @@ def select_entries(lock: dict[str, Any], skill_id: str | None) -> list[dict[str,
     if not matched:
         raise SystemExit(f"Unknown skill id: {skill_id}")
     return matched
+
+
+def current_target_digests(root: Path, entry: dict[str, Any]) -> dict[str, str]:
+    """Snapshot LF-normalized digests of local files affected by an upgrade."""
+    out: dict[str, str] = {}
+    if entry["integration_mode"] == "absorbed-rules":
+        for rel in entry.get("absorbed_into", []):
+            p = root / rel
+            out[rel] = sha256_lf_bytes(p.read_bytes()) if p.exists() else "MISSING"
+    else:
+        for rel in entry.get("file_digests", {}):
+            p = root / "skills" / entry["local_skill"] / rel
+            out[f"skills/{entry['local_skill']}/{rel}"] = sha256_lf_bytes(p.read_bytes()) if p.exists() else "MISSING"
+    return out
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -272,12 +405,18 @@ def cmd_check(args: argparse.Namespace) -> int:
             changed_files: list[str] = []
             local_drift: list[str] = []
 
+            # For adapted-fork / absorbed-rules, compare upstream against upstream_digests!
+            baseline_map = (
+                entry.get("file_digests", {})
+                if mode == "mirror"
+                else (entry.get("upstream_digests") or {})
+            )
+
             for rel_f in tracked:
                 raw_url = build_raw_url(up["repo"], latest_sha, up["path"], rel_f)
                 up_bytes = http_get_bytes(raw_url)
                 up_digest = sha256_lf_bytes(up_bytes)
-                baseline = (entry.get("upstream_digests") or entry.get("file_digests") or {}).get(rel_f)
-                if up_digest != baseline:
+                if up_digest != baseline_map.get(rel_f):
                     changed_files.append(rel_f)
 
                 if mode != "absorbed-rules":
@@ -404,6 +543,21 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         if not meta_path.exists():
             raise SystemExit(f"Missing staging metadata at {meta_path}")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
+
+        pre_local = meta.get("pre_stage_local_digests", {})
+        cur_local = current_target_digests(root, entry)
+        changed_upstream = meta.get("upstream_changed_files", [])
+
+        if changed_upstream and cur_local == pre_local:
+            if not (args.no_local_changes_needed and (args.reason or "").strip()):
+                print(
+                    f"[REFUSED] Staged upgrade for {eid} has upstream changes ({changed_upstream}), "
+                    "but local target files are unchanged since staging.\n"
+                    "Merge the staged changes first, or pass --no-local-changes-needed --reason \"<why>\"."
+                )
+                return 1
+
+        orig_lock_bytes = lockfile_path(root).read_bytes()
         now = utc_now_iso()
         entry["pinned_commit"] = meta["latest_sha"]
         entry["last_checked_at"] = now
@@ -418,50 +572,81 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
             entry["file_digests"] = new_digests
             if "upstream_digests" in entry:
                 entry["upstream_digests"] = meta["upstream_digests"]
+
         save_lock(root, lock)
+        if run_audit(root) != 0:
+            lockfile_path(root).write_bytes(orig_lock_bytes)
+            print(f"[ROLLBACK] audit_skills.py failed; restored skills/upstreams.lock.json and kept {staging_dir.relative_to(root)}")
+            return 1
+
         shutil.rmtree(staging_dir, ignore_errors=True)
         print(f"[ACCEPT-STAGED] Updated lockfile for {eid} -> {meta['latest_sha'][:8]}")
-        return run_audit(root)
+        return 0
 
     latest = fetch_latest_commit(up["repo"], up["branch"])
     latest_sha = latest["sha"]
     tracked = tracked_upstream_files(entry)
     fetched: dict[str, bytes] = {}
     up_digests: dict[str, str] = {}
+    baseline_map = entry.get("file_digests", {}) if mode == "mirror" else (entry.get("upstream_digests") or {})
+    changed_upstream: list[str] = []
 
     for rel_f in tracked:
         raw_bytes = http_get_bytes(build_raw_url(up["repo"], latest_sha, up["path"], rel_f))
         fetched[rel_f] = raw_bytes
-        up_digests[rel_f] = sha256_lf_bytes(raw_bytes)
+        dg = sha256_lf_bytes(raw_bytes)
+        up_digests[rel_f] = dg
+        if dg != baseline_map.get(rel_f):
+            changed_upstream.append(rel_f)
 
     if not args.apply:
         print(f"[DRY-RUN] {eid} ({mode}): pinned={entry['pinned_commit'][:8]} -> latest={latest_sha[:8]}")
         for rel_f, dg in up_digests.items():
-            base = (entry.get("upstream_digests") or entry.get("file_digests") or {}).get(rel_f)
-            state = "CHANGED" if dg != base else "SAME"
+            state = "CHANGED" if rel_f in changed_upstream else "SAME"
             print(f"  - {rel_f}: {state} ({dg[:18]}...)")
         print("Re-run with --apply to apply (mirror) or stage (adapted-fork / absorbed-rules).")
         return 0
 
     now = utc_now_iso()
     if mode == "mirror":
-        for rel_f, raw_bytes in fetched.items():
-            dest = root / "skills" / entry["local_skill"] / rel_f
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(raw_bytes)
-        entry["pinned_commit"] = latest_sha
-        entry["file_digests"] = up_digests
-        entry["last_checked_at"] = now
-        entry["last_upgraded_at"] = now
-        save_lock(root, lock)
+        orig_lock_bytes = lockfile_path(root).read_bytes()
+        file_snapshots: dict[Path, bytes | None] = {}
+        try:
+            for rel_f, raw_bytes in fetched.items():
+                dest = root / "skills" / entry["local_skill"] / rel_f
+                file_snapshots[dest] = dest.read_bytes() if dest.exists() else None
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(raw_bytes)
+            entry["pinned_commit"] = latest_sha
+            entry["file_digests"] = up_digests
+            entry["last_checked_at"] = now
+            entry["last_upgraded_at"] = now
+            save_lock(root, lock)
+            audit_rc = run_audit(root)
+        except Exception as exc:
+            audit_rc = 1
+            print(f"[ERROR] Mirror upgrade raised {exc}; rolling back...")
+
+        if audit_rc != 0:
+            for dest, orig in file_snapshots.items():
+                if orig is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    dest.write_bytes(orig)
+            lockfile_path(root).write_bytes(orig_lock_bytes)
+            print(f"[ROLLBACK] Mirror upgrade for {eid} failed audit; restored all files and skills/upstreams.lock.json")
+            return 1
+
         print(f"[UPGRADED] {eid} (mirror) -> {latest_sha[:8]}")
-        return run_audit(root)
+        return 0
 
     # adapted-fork / absorbed-rules: stage safely without overwriting local patches
     staging_dir.mkdir(parents=True, exist_ok=True)
+    pre_local = current_target_digests(root, entry)
     diff_report = [
         f"# Staged Upgrade for `{eid}` (`{mode}`)",
         f"- Upstream: `{up['repo']}@{up['branch']}` (`{latest_sha}`)",
+        f"- Changed upstream files: `{changed_upstream}`",
         f"- Local patches to preserve: `{entry.get('local_patches', [])}`",
         "",
     ]
@@ -472,11 +657,23 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         diff_report.append(f"- Staged `{rel_f}` ({up_digests[rel_f]})")
     (staging_dir / "UPGRADE_DIFF.md").write_text("\n".join(diff_report) + "\n", encoding="utf-8")
     (staging_dir / "_staging_meta.json").write_text(
-        json.dumps({"latest_sha": latest_sha, "upstream_digests": up_digests}, indent=2) + "\n",
+        json.dumps(
+            {
+                "latest_sha": latest_sha,
+                "upstream_digests": up_digests,
+                "upstream_changed_files": changed_upstream,
+                "pre_stage_local_digests": pre_local,
+            },
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     print(f"[STAGED] {eid} ({mode}) written to {staging_dir.relative_to(root)}")
-    print(f"Review/merge changes, then run: python skills/motion-video-director/scripts/sync_upstream_skills.py upgrade {eid} --accept-staged")
+    print(
+        f"Review/merge changes, then run: "
+        f"python skills/motion-video-director/scripts/sync_upstream_skills.py upgrade {eid} --accept-staged"
+    )
     return 0
 
 
@@ -501,6 +698,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_up.add_argument("skill", help="Skill id or local_skill name")
     sp_up.add_argument("--apply", action="store_true", help="Apply mirror or stage adapted/absorbed upgrade")
     sp_up.add_argument("--accept-staged", action="store_true", help="Finalize staged upgrade into lockfile")
+    sp_up.add_argument("--no-local-changes-needed", action="store_true", help="Allow --accept-staged when no local edits are needed")
+    sp_up.add_argument("--reason", help="Justification required with --no-local-changes-needed")
     sp_up.set_defaults(func=cmd_upgrade)
     return p
 

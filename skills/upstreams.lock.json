@@ -9,6 +9,7 @@
       "local_skill": "cinetic",
       "origin_type": "third-party",
       "integration_mode": "adapted-fork",
+      "track_all_files": false,
       "upstream": {
         "repo": "Leonxlnx/cinetic",
         "branch": "main",
@@ -19,11 +20,14 @@
       "file_digests": {
         "SKILL.md": "sha256:04b4138039e7da54224cdcda403d6aa1e9afb5844ecb763e6d9c034a58a1e5b9"
       },
+      "upstream_digests": {
+        "SKILL.md": "sha256:4dadf39b147c8ec9a91899f2e0be6ea8c175c2095edea960ecab3af696e8370b"
+      },
       "local_patches": [
         "VAC Studio routing metadata & script path conventions",
         "earshot 0.4+ audio integration & forensics/av-audit hooks"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -31,6 +35,7 @@
       "local_skill": "motion2code",
       "origin_type": "third-party",
       "integration_mode": "adapted-fork",
+      "track_all_files": false,
       "upstream": {
         "repo": "lovisdotio/motion2code",
         "branch": "main",
@@ -41,10 +46,13 @@
       "file_digests": {
         "SKILL.md": "sha256:6c330284851c0c8d27d5f80ff846719939debe2a3dd79384e424cd9ec92e80fe"
       },
+      "upstream_digests": {
+        "SKILL.md": "sha256:af54f52cf38aa9ae6a9ccad263df23b642612dc81ddea067e16612e544a0a049"
+      },
       "local_patches": [
         "VAC Studio canonical script path conventions & Windows Chromium compatibility"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -52,6 +60,7 @@
       "local_skill": "taste-skill",
       "origin_type": "third-party",
       "integration_mode": "adapted-fork",
+      "track_all_files": false,
       "upstream": {
         "repo": "Leonxlnx/taste-skill",
         "branch": "main",
@@ -62,10 +71,13 @@
       "file_digests": {
         "SKILL.md": "sha256:0c213140bf943ac9a8b36d9cff6626ca3bdc4f977133270d2781db10c67f776d"
       },
+      "upstream_digests": {
+        "SKILL.md": "sha256:d955dae4ba8ab2d994f4bb06b4bf412a1d9875433a8597939c391f4bae91dd7a"
+      },
       "local_patches": [
         "VAC Studio slot integration & disambiguation vs extract-taste"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -73,6 +85,7 @@
       "local_skill": "earshot",
       "origin_type": "third-party",
       "integration_mode": "adapted-fork",
+      "track_all_files": true,
       "upstream": {
         "repo": "Leonxlnx/earshot",
         "branch": "main",
@@ -83,10 +96,13 @@
       "file_digests": {
         "SKILL.md": "sha256:c7ffe0db2ca3e091835e3bd5e4d5f4c45a13f52b4f48fb6d9396a6a0de4993cb"
       },
+      "upstream_digests": {
+        "SKILL.md": "sha256:4a68edba1ca1d120d2cc7f63bdd0ac67970cb5ba356bf8b8e4432bd0ed6714dc"
+      },
       "local_patches": [
         "Local .venv checkout instructions & mutex disambiguation vs real-sound"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -94,13 +110,14 @@
       "local_skill": "motion-video-director",
       "origin_type": "in-repo",
       "integration_mode": "native",
+      "track_all_files": false,
       "upstream": null,
       "pinned_commit": null,
       "file_digests": {
         "SKILL.md": "sha256:4c43e4ee5c50efd50b967244cac66002bd89a282ca8d2d12cab75fd1084f408a"
       },
       "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -108,13 +125,14 @@
       "local_skill": "motion-video-deconstruct",
       "origin_type": "in-repo",
       "integration_mode": "native",
+      "track_all_files": false,
       "upstream": null,
       "pinned_commit": null,
       "file_digests": {
         "SKILL.md": "sha256:f95c7374e1f0799628b03bd1bbdcb8329423c4119063b2c21eda30f289e6cb86"
       },
       "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -122,6 +140,7 @@
       "local_skill": "real-sound",
       "origin_type": "external-spec",
       "integration_mode": "adapted-fork",
+      "track_all_files": true,
       "upstream": null,
       "pinned_commit": null,
       "file_digests": {
@@ -130,7 +149,7 @@
       "local_patches": [
         "External audio mixing spec with earshot/ffmpeg fallback"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -138,6 +157,8 @@
       "local_skill": "filming-software",
       "origin_type": "third-party",
       "integration_mode": "mirror",
+      "track_all_files": true,
+      "license_file": "skills/LICENSES/ibelick-skills.MIT.LICENSE",
       "upstream": {
         "repo": "ibelick/skills",
         "branch": "main",
@@ -149,7 +170,7 @@
         "SKILL.md": "sha256:8dfe14861f02fb05902dce8cefdc17694bca5d882e2e0171016bfb90134360b8"
       },
       "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -157,6 +178,8 @@
       "local_skill": "photographing-software",
       "origin_type": "third-party",
       "integration_mode": "mirror",
+      "track_all_files": true,
+      "license_file": "skills/LICENSES/ibelick-skills.MIT.LICENSE",
       "upstream": {
         "repo": "ibelick/skills",
         "branch": "main",
@@ -168,7 +191,7 @@
         "SKILL.md": "sha256:999bc9130229c4af59c787a5b475f4fbb7f93656e4f9707d772d78d5a41aba1a"
       },
       "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
@@ -176,6 +199,8 @@
       "local_skill": "device-frames",
       "origin_type": "third-party",
       "integration_mode": "mirror",
+      "track_all_files": true,
+      "license_file": "skills/LICENSES/ibelick-skills.MIT.LICENSE",
       "upstream": {
         "repo": "ibelick/skills",
         "branch": "main",
@@ -187,14 +212,16 @@
         "SKILL.md": "sha256:fb743a64a514880d28a2c36433e14bab5564d92cd658b9e949c52ea32b8edb3d"
       },
       "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     },
     {
       "id": "extract-taste",
       "local_skill": "extract-taste",
       "origin_type": "third-party",
-      "integration_mode": "mirror",
+      "integration_mode": "adapted-fork",
+      "track_all_files": true,
+      "license_file": "skills/LICENSES/ibelick-skills.MIT.LICENSE",
       "upstream": {
         "repo": "ibelick/skills",
         "branch": "main",
@@ -204,19 +231,29 @@
       "pinned_commit": "aa3806d9817883d1c9d7a0a31d14d22d2da06571",
       "file_digests": {
         "SKILL.md": "sha256:dc71887f3c984484c58afb837cb88342955edf34ba50f198cb2c2a31b347c138",
+        "measure.mjs": "sha256:53299acd5724dec211f366ef6f8fea3340caea0afef2740105d7dc2272d2a6b8",
+        "canvas/canvas.js": "sha256:35759c6b900507021b887378082907c8a26b688e304df74776ad770574a80278",
+        "canvas/index.html": "sha256:85113ffd9e9e281ec53b96eb473244199e0762ad9c8772e2c3354a0f6d32aa89"
+      },
+      "upstream_digests": {
+        "SKILL.md": "sha256:dc71887f3c984484c58afb837cb88342955edf34ba50f198cb2c2a31b347c138",
         "measure.mjs": "sha256:0d617d2fae0cc6b90240570309a71ad29d388aa1d21daee62b52bb908b3c8ed5",
         "canvas/canvas.js": "sha256:35759c6b900507021b887378082907c8a26b688e304df74776ad770574a80278",
         "canvas/index.html": "sha256:85113ffd9e9e281ec53b96eb473244199e0762ad9c8772e2c3354a0f6d32aa89"
       },
-      "local_patches": [],
-      "last_checked_at": "2026-12-07T01:38:40Z",
-      "last_upgraded_at": "2026-12-07T01:38:40Z"
+      "local_patches": [
+        "Windows CDP transport fix in measure.mjs (--remote-debugging-port=0 + WebSocket on win32)"
+      ],
+      "last_checked_at": "2026-12-07T02:54:00Z",
+      "last_upgraded_at": "2026-12-07T02:54:00Z"
     },
     {
       "id": "fixing-motion-performance",
       "local_skill": "motion-video-director",
       "origin_type": "third-party",
       "integration_mode": "absorbed-rules",
+      "track_all_files": false,
+      "license_file": "skills/LICENSES/ibelick-skills.MIT.LICENSE",
       "upstream": {
         "repo": "ibelick/skills",
         "branch": "main",
@@ -234,7 +271,7 @@
       "local_patches": [
         "Absorbed into Section 1.4 Motion Performance Guard of skills/motion-video-director/SKILL.md"
       ],
-      "last_checked_at": "2026-12-07T01:38:40Z",
+      "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T01:38:40Z"
     }
   ]

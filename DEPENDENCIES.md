@@ -27,7 +27,7 @@ As per the VAC Studio design doctrine (*"君子使物，不以物使，一切为
 | **motion2code** | `https://github.com/lovisdotio/motion2code.git` | `0f003288997604487df04c1b7a0586900d3e36bb` | AI video deconstruct to SVG & GSAP animation loop |
 | **openmotion** | `https://github.com/nexu-io/openmotion.git` | `d2bbbe032b1d883af1d3922d73268e7941c353fd` | Template catalog & editor interface reference |
 | **taste-skill** | `https://github.com/Leonxlnx/taste-skill.git` | `6010f91a9935f1c167dfc500fb1a475681892e6b` | Anti-slop frontend art direction & inspection rules |
-| **ibelick/skills** | `https://github.com/ibelick/skills.git` | `aa3806d9817883d1c9d7a0a31d14d22d2da06571` | Software filming/photography, device frames, taste extraction, motion-perf rules |
+| **ibelick/skills** | `https://github.com/ibelick/skills.git` | `aa3806d9817883d1c9d7a0a31d14d22d2da06571` | Software filming/photography, device frames, taste extraction, motion-perf rules (MIT: `skills/LICENSES/ibelick-skills.MIT.LICENSE`) |
 
 ## 3. Quick Setup After Fresh Clone (Optional `earshot 0.4+` Audio Runtime)
 
