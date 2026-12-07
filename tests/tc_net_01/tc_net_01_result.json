@@ -1,23 +1,23 @@
 {
   "testCaseId": "TC-NET-01",
-  "timestamp": "2026-12-07T04:45:24.920Z",
+  "timestamp": "2026-12-07T06:04:08.902Z",
   "environment": {
     "nodeVersion": "v22.22.2",
     "os": "win32 x64",
-    "pid": 23304
+    "pid": 12328
   },
   "scenarios": {
     "scenario1_baseline_9720": {
       "status": "PASSED",
       "boundPort": 9720,
-      "elapsedMs": 27,
+      "elapsedMs": 85,
       "handshakeHttpCode": 200
     },
     "scenario2_collision_fallback_9721": {
       "status": "PASSED",
       "simulatedConflictPort": 9720,
       "fallbackPort": 9721,
-      "detectionLatencyMs": 4,
+      "detectionLatencyMs": 16,
       "errorLogs": [
         "[VAC-PORT] Port 9720 is occupied, falling back to 9721..."
       ],
@@ -27,19 +27,19 @@
       "status": "PASSED",
       "probedRange": "9720..9740",
       "discoveredPort": 9721,
-      "discoveryElapsedMs": 39,
+      "discoveryElapsedMs": 109,
       "batchSize": 5,
       "withinBudget150ms": true
     },
     "scenario4_websocket_rpc_handshake": {
       "status": "PASSED",
       "wsEndpoint": "ws://127.0.0.1:9721/rpc",
-      "connectMs": 9,
-      "pingRttMs": 0,
-      "totalElapsedMs": 12,
+      "connectMs": 20,
+      "pingRttMs": 5,
+      "totalElapsedMs": 34,
       "handshakeResult": {
         "status": "ESTABLISHED",
-        "clientId": "client_1796618725164_ikuph",
+        "clientId": "client_1796623449381_pw4a7",
         "serverVersion": "1.0.0",
         "capabilities": [
           "ast-sync",

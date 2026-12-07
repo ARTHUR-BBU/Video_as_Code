@@ -230,7 +230,10 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       // Commit React UI state (setIsPlaying(true)) and yield 1 rAF BEFORE starting video playback
       // so React reconciliation/paint never stalls frames 1-6 on Software-GL.
       onResumeUi?.();
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await Promise.race([
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+        new Promise<void>((resolve) => setTimeout(resolve, 50))
+      ]);
       if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;

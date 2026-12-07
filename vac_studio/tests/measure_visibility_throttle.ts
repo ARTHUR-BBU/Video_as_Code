@@ -110,26 +110,69 @@ function decodeFfmpegRgba(mp4Path: string, timestampS: number, vf: string): Uint
 }
 
 function computeRgbaMeanAbsDiff(a: Uint8Array, b: Uint8Array): number {
-  const len = Math.min(a.length, b.length);
-  if (len === 0) return 255;
+  if (a.length === 0 || b.length === 0 || a.length !== b.length) return 255;
   let sum = 0;
   let count = 0;
-  for (let i = 0; i < len; i += 4) {
+  for (let i = 0; i < a.length; i += 4) {
     sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
     count += 3;
   }
   return count > 0 ? +(sum / count).toFixed(4) : 255;
 }
 
+function computeSubRectRgbaMeanAbsDiff(
+  a: Uint8Array,
+  b: Uint8Array,
+  width: number,
+  height: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number
+): number {
+  const expectedBytes = width * height * 4;
+  if (a.length !== expectedBytes || b.length !== expectedBytes) return 255;
+  let sum = 0;
+  let count = 0;
+  for (let y = ry; y < ry + rh; y++) {
+    for (let x = rx; x < rx + rw; x++) {
+      const idx = (y * width + x) * 4;
+      sum += Math.abs(a[idx] - b[idx]) + Math.abs(a[idx + 1] - b[idx + 1]) + Math.abs(a[idx + 2] - b[idx + 2]);
+      count += 3;
+    }
+  }
+  return count > 0 ? +(sum / count).toFixed(4) : 255;
+}
+
 export function validateFrozenCanvasPixels(
   candidateRgba: Uint8Array,
-  gtF300: Uint8Array
+  gtF300: Uint8Array,
+  gtF299?: Uint8Array,
+  gtF301?: Uint8Array
 ): { passed: boolean; mad: number } {
+  const expectedBytes = 320 * 180 * 4;
+  if (candidateRgba.length !== expectedBytes || gtF300.length !== expectedBytes) {
+    return { passed: false, mad: 255 };
+  }
   const mad = computeRgbaMeanAbsDiff(candidateRgba, gtF300);
-  return {
-    passed: mad >= 0 && mad <= MAX_FREEZE_CANVAS_MAD,
-    mad
-  };
+  if (mad < 0 || mad > MAX_FREEZE_CANVAS_MAD) {
+    return { passed: false, mad };
+  }
+  if (gtF299 && gtF301) {
+    const fullMad299 = computeRgbaMeanAbsDiff(candidateRgba, gtF299);
+    const fullMad301 = computeRgbaMeanAbsDiff(candidateRgba, gtF301);
+    // Overlay ROI (1360..1880, 30..170 in 1920x1080) scaled to 320x180 -> (226, 5, 87, 23)
+    const subMad299 = computeSubRectRgbaMeanAbsDiff(candidateRgba, gtF299, 320, 180, 226, 5, 87, 23);
+    const subMad300 = computeSubRectRgbaMeanAbsDiff(candidateRgba, gtF300, 320, 180, 226, 5, 87, 23);
+    const subMad301 = computeSubRectRgbaMeanAbsDiff(candidateRgba, gtF301, 320, 180, 226, 5, 87, 23);
+    const identityOk =
+      mad < fullMad299 &&
+      mad < fullMad301 &&
+      subMad300 < subMad299 * 0.95 &&
+      subMad300 < subMad301 * 0.95;
+    return { passed: identityOk, mad };
+  }
+  return { passed: true, mad };
 }
 
 export function validateFrozenRoiIdentity(
@@ -138,6 +181,15 @@ export function validateFrozenRoiIdentity(
   gt300: Uint8Array,
   gt301: Uint8Array
 ): { passed: boolean; mad299: number; mad300: number; mad301: number } {
+  const expectedBytes = 520 * 140 * 4;
+  if (
+    candidateRoi.length !== expectedBytes ||
+    gt299.length !== expectedBytes ||
+    gt300.length !== expectedBytes ||
+    gt301.length !== expectedBytes
+  ) {
+    return { passed: false, mad299: 255, mad300: 255, mad301: 255 };
+  }
   const mad299 = computeRgbaMeanAbsDiff(candidateRoi, gt299);
   const mad300 = computeRgbaMeanAbsDiff(candidateRoi, gt300);
   const mad301 = computeRgbaMeanAbsDiff(candidateRoi, gt301);
@@ -214,9 +266,19 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   const freezeF299Rejected = !validateStrictF300Freeze(299, 299, 299);
   const freezeF301Rejected = !validateStrictF300Freeze(301, 301, 301);
   const freezeMp4Path = resolveSyncAssetOnDisk('sync_test_1080p60_15s.mp4');
+  const gtF299 = decodeFfmpegRgba(
+    freezeMp4Path,
+    299 / 60,
+    'scale=320:180:flags=bilinear'
+  );
   const gtF300 = decodeFfmpegRgba(
     freezeMp4Path,
     FREEZE_TARGET_FRAME / 60,
+    'scale=320:180:flags=bilinear'
+  );
+  const gtF301 = decodeFfmpegRgba(
+    freezeMp4Path,
+    301 / 60,
     'scale=320:180:flags=bilinear'
   );
   const gtRoi299 = decodeFfmpegRgba(freezeMp4Path, 299 / 60, 'crop=520:140:1360:30');
@@ -229,9 +291,17 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     solidMagentaRoi[i + 2] = 255;
     solidMagentaRoi[i + 3] = 255;
   }
-  const frozenF299PixelsRejected = !validateFrozenRoiIdentity(gtRoi299, gtRoi299, gtRoi300, gtRoi301).passed;
-  const frozenF301PixelsRejected = !validateFrozenRoiIdentity(gtRoi301, gtRoi299, gtRoi300, gtRoi301).passed;
-  const frozenWrongPixelsRejected = !validateFrozenRoiIdentity(solidMagentaRoi, gtRoi299, gtRoi300, gtRoi301).passed;
+  const truncated4 = gtRoi300.slice(0, 4);
+  const frozenF299PixelsRejected =
+    !validateFrozenRoiIdentity(gtRoi299, gtRoi299, gtRoi300, gtRoi301).passed &&
+    !validateFrozenCanvasPixels(gtF299, gtF300, gtF299, gtF301).passed;
+  const frozenF301PixelsRejected =
+    !validateFrozenRoiIdentity(gtRoi301, gtRoi299, gtRoi300, gtRoi301).passed &&
+    !validateFrozenCanvasPixels(gtF301, gtF300, gtF299, gtF301).passed;
+  const frozenWrongPixelsRejected =
+    !validateFrozenRoiIdentity(solidMagentaRoi, gtRoi299, gtRoi300, gtRoi301).passed &&
+    !validateFrozenRoiIdentity(truncated4, gtRoi299, gtRoi300, gtRoi301).passed &&
+    !validateFrozenCanvasPixels(gtF300.slice(0, 4), gtF300, gtF299, gtF301).passed;
   const overshootErrorRejected = !validateRecoveryTrace(
     Array.from({ length: 60 }, (_, i) => (i < 4 ? 14.2 - i * 1.1 : 3.5 + (i % 3) * 0.4))
   ).passed;
@@ -320,8 +390,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       let capturedFreezeAt300 = false;
       let atFreezeSnapshot: any = null;
 
-      // Try up to 20 clean pre-roll passes to hit strict === F300 on OS window minimize (zero tolerance on assertion!)
-      for (let attempt = 0; attempt < 20; attempt++) {
+      // Try up to 30 clean pre-roll passes to hit strict === F300 on OS window minimize (zero tolerance on assertion!)
+      for (let attempt = 0; attempt < 30; attempt++) {
         await harness.evaluate(`window.__TEST_VIS_PROBE__ = { hiddenEvents: 0, visibleEvents: 0 };`, false);
         const seqBefore = await harness.evaluate<number>(
           `Number(document.getElementById('vac-ref-diff-canvas').dataset.decodedReady || 0)`
@@ -367,11 +437,11 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
 
         // Adjust leadFrames by damped observed delta for next attempt
         const delta = atFreezeSnapshot.clockFrame - FREEZE_TARGET_FRAME;
-        const step = delta > 0 ? Math.max(1, Math.round(delta * 0.6)) : Math.min(-1, Math.round(delta * 0.6));
+        const step = Math.abs(delta) <= 2 ? Math.sign(delta) : Math.round(delta * 0.6);
         leadFrames = Math.max(0, Math.min(35, leadFrames + step));
         await harness.setWindowState('normal');
         await harness.waitForCondition(`document.hidden === false`, 3000, 5);
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 200));
       }
 
       // Wait full 3000ms while genuinely hidden
@@ -415,7 +485,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       const candidateFrozenRgba = endHidden.canvasB64
         ? new Uint8Array(Buffer.from(String(endHidden.canvasB64), 'base64'))
         : new Uint8Array(0);
-      const frozenPixelCheck = validateFrozenCanvasPixels(candidateFrozenRgba, gtF300);
+      const frozenPixelCheck = validateFrozenCanvasPixels(candidateFrozenRgba, gtF300, gtF299, gtF301);
       frozenCanvasMad = frozenPixelCheck.mad;
       frozenCanvasPixelsValid = frozenPixelCheck.passed;
 

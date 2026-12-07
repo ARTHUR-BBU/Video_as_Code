@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-TPL-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §1.1, RSK-08 & §8.4)",
-  "evaluatedAt": "2026-12-07T04:45:12.759Z",
+  "evaluatedAt": "2026-12-07T06:01:00.143Z",
   "workload": {
     "catalogIndexFile": "openmotion_catalog_index.json",
     "sampleTemplateId": "motion-0220cd62-09db-43d7-87f7-494ec9ee0441",
@@ -11,7 +11,7 @@
     "independentDiskCatalogCount": 287,
     "catalogTemplateCount": 287,
     "catalogMeetsMin280": true,
-    "parseAndValidateMs": 52.998,
+    "parseAndValidateMs": 89.841,
     "within200msBudget": true,
     "searchMatchedTarget": true,
     "sandboxDryRunPassed": true,

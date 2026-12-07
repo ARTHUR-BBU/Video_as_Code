@@ -8,6 +8,8 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawn, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 
@@ -37,15 +39,18 @@ export class ChromeCdpHarness {
   private windowId: number | null = null;
   private msgId = 1;
   private spawnError: Error | null = null;
+  private userDataDir: string;
 
   constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
     this.cdpPort = cdpPort;
     const chromePath = resolveChromeBinary();
+    this.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vac-cdp-'));
     const useSoftwareGl =
       options.softwareGl ??
       (process.platform !== 'win32' || process.env.CI === 'true' || process.env.VAC_CHROME_SOFTWARE_GL === '1');
     const args = [
       '--headless=new',
+      `--user-data-dir=${this.userDataDir}`,
       `--remote-debugging-port=${cdpPort}`,
       '--no-proxy-server',
       '--proxy-server=direct://',
@@ -214,6 +219,11 @@ export class ChromeCdpHarness {
       } else {
         this.chrome.kill();
       }
+      setTimeout(() => {
+        try {
+          fs.rmSync(this.userDataDir, { recursive: true, force: true });
+        } catch {}
+      }, 300);
     } catch {}
   }
 }

@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-AST-03",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §3.4 & §8.3)",
-  "evaluatedAt": "2026-12-07T04:45:00.363Z",
+  "evaluatedAt": "2026-12-07T06:00:19.962Z",
   "workload": {
     "targetFile": "fixtures/ast_sample_act1.tsx",
     "targetSceneId": "Scene02_Dynamic",
