@@ -95,6 +95,7 @@ export function App() {
       clock,
       getVideo: () => refVideoRef.current,
       getCanvas: () => refDiffCanvasRef.current,
+      getRoiCanvas: () => refRoiCanvasRef.current,
       seekRemotion: seekRemotionDirect,
       onPauseUi: () => setIsPlaying(false),
       onResumeUi: () => setIsPlaying(true)
@@ -617,7 +618,7 @@ export function App() {
             </div>
           ) : connState === 'CONNECTED' && discovery ? (
             <div className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span className="font-semibold">Port {discovery.port} Connected</span>
               <span className="text-emerald-500 font-mono text-[10px]">({discovery.latencyMs}ms)</span>
             </div>
@@ -1052,7 +1053,6 @@ export function App() {
           height: 90,
           opacity: 1,
           zIndex: 30,
-          borderRadius: 4,
           pointerEvents: 'none',
           right: 12,
           bottom: 12

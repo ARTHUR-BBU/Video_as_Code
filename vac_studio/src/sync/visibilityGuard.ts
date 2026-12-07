@@ -24,6 +24,7 @@ export interface VisibilityGuardOptions {
   clock: WebAudioMasterClock;
   getVideo: () => HTMLVideoElement | null;
   getCanvas: () => HTMLCanvasElement | null;
+  getRoiCanvas?: () => HTMLCanvasElement | null;
   seekRemotion: (frame: number) => void;
   onPauseUi?: () => void;
   onResumeUi?: () => void;
@@ -41,7 +42,7 @@ export interface VisibilityGuard {
 }
 
 export function createVisibilityGuard(options: VisibilityGuardOptions): VisibilityGuard {
-  const { clock, getVideo, getCanvas, seekRemotion, onPauseUi, onResumeUi } = options;
+  const { clock, getVideo, getCanvas, getRoiCanvas, seekRemotion, onPauseUi, onResumeUi } = options;
   const samples: TelemetrySampleRecord[] = [];
   let samplingSuspended = false;
   let frozenFrame = 0;
@@ -78,7 +79,6 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         lastVideoMediaTime = meta.mediaTime;
         clock.seekTimeS(meta.mediaTime);
         clock.playSync(false, meta.expectedDisplayTime);
-        onResumeUi?.();
         startRvfc();
       }
     );
@@ -96,16 +96,28 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   };
 
   const drawVideoFrameToCanvas = (video: HTMLVideoElement, frame: number, mediaTimeS: number) => {
+    const ptsMsStr = (mediaTimeS * 1000).toFixed(4);
+    const frameStr = String(frame);
     const canvas = getCanvas();
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    if (video.readyState >= 2) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (canvas) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (ctx && video.readyState >= 2) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      }
+      canvas.dataset.ptsMs = ptsMsStr;
+      canvas.dataset.frame = frameStr;
     }
-    canvas.dataset.ptsMs = (mediaTimeS * 1000).toFixed(4);
-    canvas.dataset.frame = String(frame);
+    const roiCanvas = getRoiCanvas?.();
+    if (roiCanvas) {
+      const rCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+      if (rCtx && video.readyState >= 2) {
+        rCtx.clearRect(0, 0, roiCanvas.width, roiCanvas.height);
+        rCtx.drawImage(video, 1360, 30, 520, 140, 0, 0, 520, 140);
+      }
+      roiCanvas.dataset.ptsMs = ptsMsStr;
+      roiCanvas.dataset.frame = frameStr;
+    }
   };
 
   const stopRvfc = () => {
@@ -142,11 +154,11 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const tVideoS = metadata.mediaTime;
       const errorS = tVideoS - tAudioS;
 
-      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8)
-      if (Math.abs(errorS) > 0.005) {
+      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=8.0, Ki=1.0)
+      if (Math.abs(errorS) > 0.003) {
         integralErrorS = Math.max(-0.02, Math.min(0.02, integralErrorS + errorS * (1 / fps)));
-        const targetRate = Math.max(0.95, Math.min(1.05, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
-        if (Math.abs(targetRate - video.playbackRate) > 0.005) {
+        const targetRate = Math.max(0.92, Math.min(1.08, 1.0 - 8.0 * errorS - 1.0 * integralErrorS));
+        if (Math.abs(targetRate - video.playbackRate) > 0.003) {
           video.playbackRate = targetRate;
         }
       } else if (video.playbackRate !== 1.0) {
@@ -215,6 +227,11 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         });
       }
       drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
+      // Commit React UI state (setIsPlaying(true)) and yield 1 rAF BEFORE starting video playback
+      // so React reconciliation/paint never stalls frames 1-6 on Software-GL.
+      onResumeUi?.();
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;
       if (firstResumeRvfcId === null) {
@@ -225,7 +242,6 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           pendingResumeStart = false;
           clock.seek(targetFrame);
           clock.playSync(false);
-          onResumeUi?.();
           startRvfc();
         }
       }, 150);
@@ -237,7 +253,6 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           pendingResumeStart = false;
           clock.seek(targetFrame);
           clock.playSync(false);
-          onResumeUi?.();
           startRvfc();
         }
       }

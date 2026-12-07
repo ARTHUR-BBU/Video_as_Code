@@ -41,8 +41,14 @@ export interface VisibilityThrottleSummary {
     frozenStrictlyAt300: boolean;
     frozenCanvasMad: number;
     frozenCanvasPixelsValid: boolean;
+    frozenRoiMad299: number;
+    frozenRoiMad300: number;
+    frozenRoiMad301: number;
+    frozenRoiIdentityValid: boolean;
     freezeF299Rejected: boolean;
     freezeF301Rejected: boolean;
+    frozenF299PixelsRejected: boolean;
+    frozenF301PixelsRejected: boolean;
     frozenWrongPixelsRejected: boolean;
     overshootErrorRejected: boolean;
     audioClockSource: string;
@@ -64,6 +70,7 @@ const HIDDEN_DURATION_MS = 3000;
 const MAX_RECOVERY_FRAMES_BUDGET = 2;
 const MAX_POST_RECOVERY_ERROR_MS_BUDGET = 8.0;
 const MAX_FREEZE_CANVAS_MAD = 22.0;
+const MAX_FREEZE_ROI_IDENTITY_MAD = 4.5;
 
 function resolveSyncAssetOnDisk(filename: string): string {
   const candidates = [
@@ -123,6 +130,23 @@ export function validateFrozenCanvasPixels(
     passed: mad >= 0 && mad <= MAX_FREEZE_CANVAS_MAD,
     mad
   };
+}
+
+export function validateFrozenRoiIdentity(
+  candidateRoi: Uint8Array,
+  gt299: Uint8Array,
+  gt300: Uint8Array,
+  gt301: Uint8Array
+): { passed: boolean; mad299: number; mad300: number; mad301: number } {
+  const mad299 = computeRgbaMeanAbsDiff(candidateRoi, gt299);
+  const mad300 = computeRgbaMeanAbsDiff(candidateRoi, gt300);
+  const mad301 = computeRgbaMeanAbsDiff(candidateRoi, gt301);
+  const passed =
+    mad300 >= 0 &&
+    mad300 <= MAX_FREEZE_ROI_IDENTITY_MAD &&
+    mad300 < mad299 * 0.6 &&
+    mad300 < mad301 * 0.6;
+  return { passed, mad299, mad300, mad301 };
 }
 
 export function validateStrictF300Freeze(
@@ -189,19 +213,25 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   // Pure unit negative controls (must always hold)
   const freezeF299Rejected = !validateStrictF300Freeze(299, 299, 299);
   const freezeF301Rejected = !validateStrictF300Freeze(301, 301, 301);
+  const freezeMp4Path = resolveSyncAssetOnDisk('sync_test_1080p60_15s.mp4');
   const gtF300 = decodeFfmpegRgba(
-    resolveSyncAssetOnDisk('sync_test_1080p60_15s.mp4'),
+    freezeMp4Path,
     FREEZE_TARGET_FRAME / 60,
     'scale=320:180:flags=bilinear'
   );
-  const solidMagenta = new Uint8Array(320 * 180 * 4);
-  for (let i = 0; i < solidMagenta.length; i += 4) {
-    solidMagenta[i] = 255;
-    solidMagenta[i + 1] = 0;
-    solidMagenta[i + 2] = 255;
-    solidMagenta[i + 3] = 255;
+  const gtRoi299 = decodeFfmpegRgba(freezeMp4Path, 299 / 60, 'crop=520:140:1360:30');
+  const gtRoi300 = decodeFfmpegRgba(freezeMp4Path, 300 / 60, 'crop=520:140:1360:30');
+  const gtRoi301 = decodeFfmpegRgba(freezeMp4Path, 301 / 60, 'crop=520:140:1360:30');
+  const solidMagentaRoi = new Uint8Array(520 * 140 * 4);
+  for (let i = 0; i < solidMagentaRoi.length; i += 4) {
+    solidMagentaRoi[i] = 255;
+    solidMagentaRoi[i + 1] = 0;
+    solidMagentaRoi[i + 2] = 255;
+    solidMagentaRoi[i + 3] = 255;
   }
-  const frozenWrongPixelsRejected = !validateFrozenCanvasPixels(solidMagenta, gtF300).passed;
+  const frozenF299PixelsRejected = !validateFrozenRoiIdentity(gtRoi299, gtRoi299, gtRoi300, gtRoi301).passed;
+  const frozenF301PixelsRejected = !validateFrozenRoiIdentity(gtRoi301, gtRoi299, gtRoi300, gtRoi301).passed;
+  const frozenWrongPixelsRejected = !validateFrozenRoiIdentity(solidMagentaRoi, gtRoi299, gtRoi300, gtRoi301).passed;
   const overshootErrorRejected = !validateRecoveryTrace(
     Array.from({ length: 60 }, (_, i) => (i < 4 ? 14.2 - i * 1.1 : 3.5 + (i % 3) * 0.4))
   ).passed;
@@ -214,6 +244,10 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   let frozenStrictlyAt300 = false;
   let frozenCanvasMad = -1;
   let frozenCanvasPixelsValid = false;
+  let frozenRoiMad299 = -1;
+  let frozenRoiMad300 = -1;
+  let frozenRoiMad301 = -1;
+  let frozenRoiIdentityValid = false;
   let audioClockSource = '';
   let allAudioSourcesValid = false;
   let firstSampledMediaTimeS = -1;
@@ -347,19 +381,19 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
         `(() => {
           const v = document.getElementById('vac-ref-video');
           const c = document.getElementById('vac-ref-diff-canvas');
-          let canvasB64 = '';
-          if (c) {
-            const ctx = c.getContext('2d', { willReadFrequently: true });
-            if (ctx) {
-              const bytes = new Uint8Array(ctx.getImageData(0, 0, c.width, c.height).data.buffer);
-              let bin = '';
-              const chunk = 0x8000;
-              for (let i = 0; i < bytes.length; i += chunk) {
-                bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-              }
-              canvasB64 = btoa(bin);
+          const r = document.getElementById('vac-ref-roi-canvas');
+          const readB64 = (el) => {
+            if (!el) return '';
+            const ctx = el.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return '';
+            const bytes = new Uint8Array(ctx.getImageData(0, 0, el.width, el.height).data.buffer);
+            let bin = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
             }
-          }
+            return btoa(bin);
+          };
           return {
             sampleCount: Array.isArray(window.__VAC_TELEMETRY_SAMPLES__) ? window.__VAC_TELEMETRY_SAMPLES__.length : -1,
             clockFrame: Math.round(Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 60),
@@ -368,7 +402,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
             clockState: String(window.__VAC_GET_MASTER_CLOCK_STATE__()),
             videoPaused: v ? v.paused : false,
             hiddenEvents: window.__TEST_VIS_PROBE__.hiddenEvents,
-            canvasB64
+            canvasB64: readB64(c),
+            roiB64: readB64(r)
           };
         })()`
       );
@@ -384,6 +419,15 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       frozenCanvasMad = frozenPixelCheck.mad;
       frozenCanvasPixelsValid = frozenPixelCheck.passed;
 
+      const candidateFrozenRoi = endHidden.roiB64
+        ? new Uint8Array(Buffer.from(String(endHidden.roiB64), 'base64'))
+        : new Uint8Array(0);
+      const frozenRoiCheck = validateFrozenRoiIdentity(candidateFrozenRoi, gtRoi299, gtRoi300, gtRoi301);
+      frozenRoiMad299 = frozenRoiCheck.mad299;
+      frozenRoiMad300 = frozenRoiCheck.mad300;
+      frozenRoiMad301 = frozenRoiCheck.mad301;
+      frozenRoiIdentityValid = frozenRoiCheck.passed;
+
       frozenStrictlyAt300 =
         capturedFreezeAt300 &&
         atFreezeSnapshot?.clockState === 'PAUSED' &&
@@ -391,7 +435,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
         Boolean(atFreezeSnapshot?.videoPaused) &&
         endHidden.videoPaused &&
         validateStrictF300Freeze(endHidden.clockFrame, endHidden.videoFrame, endHidden.canvasFrame) &&
-        frozenCanvasPixelsValid;
+        frozenCanvasPixelsValid &&
+        frozenRoiIdentityValid;
 
       bogusSamplesWhileHidden =
         atFreezeSnapshot?.sampleCount >= 0 && endHidden.sampleCount >= 0
@@ -465,8 +510,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       postRecoveryMaxAbsErrorMs = traceRes.postRecoveryMaxAbsErrorMs;
       hasPhysicalVariance = traceRes.hasPhysicalVariance;
 
-      if (!traceRes.passed || !allAudioSourcesValid || firstSampledMediaTimeS < 4.98 || firstSampledMediaTimeS > 5.035) {
-        console.warn('[TC-SYNC-03-DIAG] firstMediaS:', firstSampledMediaTimeS, 'first8:', errors.slice(0, 8).map((e) => +e.toFixed(3)), 'top3:', [...errors].sort((a, b) => b - a).slice(0, 3).map((e) => +e.toFixed(3)), 'frozenMad:', frozenCanvasMad, 'allAudioValid:', allAudioSourcesValid, 'src:', audioClockSource);
+      if (!traceRes.passed || !allAudioSourcesValid || firstSampledMediaTimeS < 4.98 || firstSampledMediaTimeS > 5.035 || !frozenRoiIdentityValid) {
+        console.warn('[TC-SYNC-03-DIAG] firstMediaS:', firstSampledMediaTimeS, 'first8:', errors.slice(0, 8).map((e) => +e.toFixed(3)), 'top3:', [...errors].sort((a, b) => b - a).slice(0, 3).map((e) => +e.toFixed(3)), 'frozenMad:', frozenCanvasMad, 'roiMad(299/300/301):', `${frozenRoiMad299}/${frozenRoiMad300}/${frozenRoiMad301}`, 'allAudioValid:', allAudioSourcesValid, 'src:', audioClockSource);
       }
     }
   } catch (err: any) {
@@ -482,12 +527,15 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     !failureReason &&
     freezeF299Rejected &&
     freezeF301Rejected &&
+    frozenF299PixelsRejected &&
+    frozenF301PixelsRejected &&
     frozenWrongPixelsRejected &&
     overshootErrorRejected &&
     nativeHiddenEvents >= 1 &&
     nativeVisibleEvents >= 1 &&
     frozenStrictlyAt300 &&
     frozenCanvasPixelsValid &&
+    frozenRoiIdentityValid &&
     bogusSamplesWhileHidden === 0 &&
     allAudioSourcesValid &&
     firstSampledMediaTimeS >= 4.98 &&
@@ -501,7 +549,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
     hasPhysicalVariance;
 
   if (!passed && !failureReason) {
-    failureReason = `TC-SYNC-03 assertion failed: hidden=${nativeHiddenEvents}, visible=${nativeVisibleEvents}, frozen@300=${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame}, mad=${frozenCanvasMad}), bogus=${bogusSamplesWhileHidden}, allAudioValid=${allAudioSourcesValid}, firstMediaS=${firstSampledMediaTimeS}, recoveryFrames=${recoveryFrames}, maxErr=${postRecoveryMaxAbsErrorMs}ms, variance=${hasPhysicalVariance}`;
+    failureReason = `TC-SYNC-03 assertion failed: hidden=${nativeHiddenEvents}, visible=${nativeVisibleEvents}, frozen@300=${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame}, mad=${frozenCanvasMad}, roi=${frozenRoiMad300} vs ${frozenRoiMad299}/${frozenRoiMad301}), bogus=${bogusSamplesWhileHidden}, allAudioValid=${allAudioSourcesValid}, firstMediaS=${firstSampledMediaTimeS}, recoveryFrames=${recoveryFrames}, maxErr=${postRecoveryMaxAbsErrorMs}ms, variance=${hasPhysicalVariance}`;
   }
 
   const summary: VisibilityThrottleSummary = {
@@ -522,8 +570,14 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       frozenStrictlyAt300,
       frozenCanvasMad,
       frozenCanvasPixelsValid,
+      frozenRoiMad299,
+      frozenRoiMad300,
+      frozenRoiMad301,
+      frozenRoiIdentityValid,
       freezeF299Rejected,
       freezeF301Rejected,
+      frozenF299PixelsRejected,
+      frozenF301PixelsRejected,
       frozenWrongPixelsRejected,
       overshootErrorRejected,
       audioClockSource,
@@ -550,8 +604,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
 
   console.log(`\n[TC-SYNC-03 METRICS (STRICT F300 + AUDIO_OUTPUT_TIMESTAMP rVFC)]`);
   console.log(`  -> Native visibilitychange : hidden=${nativeHiddenEvents}, visible=${nativeVisibleEvents}`);
-  console.log(`  -> Strict === F300 Freeze  : ${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame} | pixelMAD=${frozenCanvasMad})`);
-  console.log(`  -> Negative Controls       : F299=${freezeF299Rejected}, F301=${freezeF301Rejected}, WrongPx=${frozenWrongPixelsRejected}, >8ms=${overshootErrorRejected}`);
+  console.log(`  -> Strict === F300 Freeze  : ${frozenStrictlyAt300} (clk=${frozenClockFrame}, vid=${frozenVideoFrame}, cvs=${frozenCanvasFrame} | fullMAD=${frozenCanvasMad} | roiMAD=${frozenRoiMad300} vs ${frozenRoiMad299}/${frozenRoiMad301})`);
+  console.log(`  -> Negative Controls       : F299=${freezeF299Rejected}, F301=${freezeF301Rejected}, Px299=${frozenF299PixelsRejected}, Px301=${frozenF301PixelsRejected}, WrongPx=${frozenWrongPixelsRejected}, >8ms=${overshootErrorRejected}`);
   console.log(`  -> Bogus Hidden Samples    : ${bogusSamplesWhileHidden} (target=0) | AudioSrc=${audioClockSource} (all60=${allAudioSourcesValid}) | t0=${firstSampledMediaTimeS}s`);
   console.log(`  -> rVFC Recovery / |e|max  : ${recoveryFrames}f (<= ${MAX_RECOVERY_FRAMES_BUDGET}) | ${postRecoveryMaxAbsErrorMs} ms (< ${MAX_POST_RECOVERY_ERROR_MS_BUDGET}ms | variance=${hasPhysicalVariance})`);
   console.log(`\nTC-SYNC-03 VERDICT: ${summary.verdict} ${failureReason ? `(${failureReason})` : ''}`);

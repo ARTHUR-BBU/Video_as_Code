@@ -201,6 +201,7 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
     <div
       data-testid="vac-canvas-ready"
       className="relative w-full h-full flex items-center justify-center bg-black overflow-hidden select-none"
+      style={{ contain: 'layout paint style' }}
     >
       <div className="relative aspect-video w-full h-full max-w-full max-h-full flex items-center justify-center">
         <Player
@@ -221,8 +222,8 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
       </div>
 
       {/* Realtime Engine Telemetry Pill */}
-      <div className="absolute top-3 left-3 bg-[#12141a]/80 backdrop-blur-md border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
-        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+      <div className="absolute top-3 left-3 bg-[#12141a]/95 border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
+        <span className="w-2 h-2 rounded-full bg-emerald-400" />
         <span className="text-white font-semibold">Remotion Engine:</span>
         <span className="text-emerald-400 font-bold">{telemetry.fps.toFixed(1)} FPS</span>
         <span className="text-slate-500">|</span>

@@ -35,19 +35,8 @@ export const Act2: React.FC<{ frameProp?: number }> = ({ frameProp }) => {
         position: 'absolute',
         inset: 0,
         opacity: enterOpacity * exitOpacity,
-        willChange: 'opacity',
       }}
     >
-      {/* Subtle Museum Scrim */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          backgroundColor: 'rgba(7, 8, 10, 0.4)',
-          pointerEvents: 'none',
-        }}
-      />
-
       {/* Museum Metadata HUD Card (Swiss Bento placement, left-top) */}
       <div
         style={{

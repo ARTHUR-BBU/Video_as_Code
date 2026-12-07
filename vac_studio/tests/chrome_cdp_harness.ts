@@ -73,7 +73,7 @@ export class ChromeCdpHarness {
             '--use-gl=angle',
             ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])
           ]),
-      '--window-size=1920,1080',
+      useSoftwareGl ? '--window-size=1280,720' : '--window-size=1920,1080',
       'about:blank'
     ];
     this.chrome = spawn(chromePath, args);

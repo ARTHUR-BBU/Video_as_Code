@@ -168,8 +168,8 @@ export const HyperFramesHost: React.FC<HyperFramesHostProps> = ({
       />
 
       {/* HyperFrames Telemetry Pill */}
-      <div className="absolute top-3 left-3 bg-[#12141a]/80 backdrop-blur-md border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
-        <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+      <div className="absolute top-3 left-3 bg-[#12141a]/95 border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
+        <span className="w-2 h-2 rounded-full bg-blue-400" />
         <span className="text-white font-semibold">HyperFrames (HTML/GSAP):</span>
         <span className="text-blue-400">f{lastAckFrame} (Δf = {Math.abs(lastAckFrame - currentFrame)})</span>
         <span className="text-slate-500">|</span>

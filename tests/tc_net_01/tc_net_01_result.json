@@ -1,23 +1,23 @@
 {
   "testCaseId": "TC-NET-01",
-  "timestamp": "2026-11-18T04:40:03.440Z",
+  "timestamp": "2026-12-07T04:45:24.920Z",
   "environment": {
     "nodeVersion": "v22.22.2",
     "os": "win32 x64",
-    "pid": 18548
+    "pid": 23304
   },
   "scenarios": {
     "scenario1_baseline_9720": {
       "status": "PASSED",
       "boundPort": 9720,
-      "elapsedMs": 25,
+      "elapsedMs": 27,
       "handshakeHttpCode": 200
     },
     "scenario2_collision_fallback_9721": {
       "status": "PASSED",
       "simulatedConflictPort": 9720,
       "fallbackPort": 9721,
-      "detectionLatencyMs": 3,
+      "detectionLatencyMs": 4,
       "errorLogs": [
         "[VAC-PORT] Port 9720 is occupied, falling back to 9721..."
       ],
@@ -27,7 +27,7 @@
       "status": "PASSED",
       "probedRange": "9720..9740",
       "discoveredPort": 9721,
-      "discoveryElapsedMs": 25,
+      "discoveryElapsedMs": 39,
       "batchSize": 5,
       "withinBudget150ms": true
     },
@@ -39,7 +39,7 @@
       "totalElapsedMs": 12,
       "handshakeResult": {
         "status": "ESTABLISHED",
-        "clientId": "client_1794976803657_e5r9t",
+        "clientId": "client_1796618725164_ikuph",
         "serverVersion": "1.0.0",
         "capabilities": [
           "ast-sync",

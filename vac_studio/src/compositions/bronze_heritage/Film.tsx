@@ -35,43 +35,46 @@ export const Film: React.FC = () => {
   return (
     <div style={{ width: 1920, height: 1080, position: 'relative', overflow: 'hidden', backgroundColor: '#07080a' }}>
       {/* Persistent Zero-Remount Hero Vessel Element */}
-      <BronzeVesselHero scale={scale} panX={panX} panY={panY} />
+      <BronzeVesselHero scale={scale} panX={panX} panY={panY} opacity={frame >= 270 && frame < 630 ? 0.6 : 1} />
 
       {/* Act 1: 鸿蒙未判，以铜铸礼 (0s - 4.5s / f0 - f270) */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          visibility: frame < 270 ? 'visible' : 'hidden',
-          pointerEvents: 'none',
-        }}
-      >
-        <Act1 frameProp={Math.min(270, frame)} />
-      </div>
+      {frame < 270 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+          }}
+        >
+          <Act1 frameProp={Math.min(270, frame)} />
+        </div>
+      )}
 
       {/* Act 2: 吉金铭文，天地神序 (4.5s - 10.5s / f270 - f630) */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          visibility: frame >= 270 && frame < 630 ? 'visible' : 'hidden',
-          pointerEvents: 'none',
-        }}
-      >
-        <Act2 frameProp={Math.max(0, Math.min(360, frame - 270))} />
-      </div>
+      {frame >= 270 && frame < 630 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+          }}
+        >
+          <Act2 frameProp={Math.max(0, Math.min(360, frame - 270))} />
+        </div>
+      )}
 
       {/* Act 3: 国之重器，鼎立千秋 (10.5s - 15.0s / f630 - f900) */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          visibility: frame >= 630 ? 'visible' : 'hidden',
-          pointerEvents: 'none',
-        }}
-      >
-        <Act3 frameProp={Math.max(0, Math.min(270, frame - 630))} />
-      </div>
+      {frame >= 630 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+          }}
+        >
+          <Act3 frameProp={Math.max(0, Math.min(270, frame - 630))} />
+        </div>
+      )}
     </div>
   );
 };

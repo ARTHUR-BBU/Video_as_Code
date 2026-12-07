@@ -33,6 +33,7 @@ export const PlayheadCanvas: React.FC<PlayheadCanvasProps> = ({
   const activeFrameRef = useRef(currentFrame);
   const pendingSeekFrameRef = useRef<number | null>(null);
   const animFrameIdRef = useRef<number | null>(null);
+  const lastRenderedXRef = useRef<number | null>(null);
 
   // Sync prop changes when not actively dragging
   useEffect(() => {
@@ -74,11 +75,16 @@ export const PlayheadCanvas: React.FC<PlayheadCanvasProps> = ({
     if (canvas.width !== displayWidth * dpr || canvas.height !== displayHeight * dpr) {
       canvas.width = displayWidth * dpr;
       canvas.height = displayHeight * dpr;
+      lastRenderedXRef.current = null;
     }
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, displayWidth, displayHeight);
+    if (lastRenderedXRef.current !== null) {
+      ctx.clearRect(Math.max(0, lastRenderedXRef.current - 12), 0, 24, displayHeight);
+    } else {
+      ctx.clearRect(0, 0, displayWidth, displayHeight);
+    }
 
     const x = frameToX(activeFrameRef.current);
 
@@ -117,6 +123,7 @@ export const PlayheadCanvas: React.FC<PlayheadCanvasProps> = ({
     ctx.fillStyle = '#ffffff';
     ctx.fill();
 
+    lastRenderedXRef.current = x;
     ctx.restore();
   }, [width, height, frameToX]);
 
