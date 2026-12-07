@@ -146,6 +146,65 @@ def list_skill_files(skill_dir: Path) -> set[str]:
     return found
 
 
+def validate_json_schema(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """Pure-stdlib JSON Schema Draft 2020-12 validator for upstreams.lock.json."""
+    errors: list[str] = []
+    expected_type = schema.get("type")
+    if expected_type is not None:
+        allowed_types = expected_type if isinstance(expected_type, list) else [expected_type]
+        type_ok = False
+        for t in allowed_types:
+            if t == "null" and value is None:
+                type_ok = True
+            elif t == "boolean" and isinstance(value, bool):
+                type_ok = True
+            elif t == "string" and isinstance(value, str):
+                type_ok = True
+            elif t == "integer" and isinstance(value, int) and not isinstance(value, bool):
+                type_ok = True
+            elif t == "number" and isinstance(value, (int, float)) and not isinstance(value, bool):
+                type_ok = True
+            elif t == "array" and isinstance(value, list):
+                type_ok = True
+            elif t == "object" and isinstance(value, dict):
+                type_ok = True
+        if not type_ok:
+            errors.append(f"[A7] {path}: expected type {expected_type}, got {type(value).__name__}")
+            return errors
+
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"[A7] {path}: value {value!r} not in enum {schema['enum']}")
+
+    if isinstance(value, str):
+        if "minLength" in schema and len(value) < schema["minLength"]:
+            errors.append(f"[A7] {path}: string length {len(value)} < minLength {schema['minLength']}")
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"[A7] {path}: string {value!r} does not match pattern {schema['pattern']!r}")
+
+    if isinstance(value, list):
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            errors.append(f"[A7] {path}: array length {len(value)} < minItems {schema['minItems']}")
+        if "items" in schema:
+            for idx, item in enumerate(value):
+                errors.extend(validate_json_schema(item, schema["items"], f"{path}[{idx}]"))
+
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        for req_k in schema.get("required", []):
+            if req_k not in value:
+                errors.append(f"[A7] {path}: missing required property {req_k!r}")
+        add_prop = schema.get("additionalProperties", True)
+        for k, v in value.items():
+            if k in props:
+                errors.extend(validate_json_schema(v, props[k], f"{path}.{k}"))
+            elif add_prop is False:
+                errors.append(f"[A7] {path}: disallowed extra property {k!r}")
+            elif isinstance(add_prop, dict):
+                errors.extend(validate_json_schema(v, add_prop, f"{path}.{k}"))
+
+    return errors
+
+
 def verify_lockfile(root: Path) -> list[str]:
     """Offline-safe A7 schema, provenance, license, coverage & digest verification."""
     errors: list[str] = []
@@ -169,28 +228,11 @@ def verify_lockfile(root: Path) -> list[str]:
         return [f"[A7] upstreams.lock.json $schema missing on disk: {schema_file}"]
 
     schema = json.loads(schema_file.read_text(encoding="utf-8"))
-
-    # Enforce root schema: required keys, additionalProperties: false, enum values
-    root_req = set(schema.get("required", []))
-    root_allowed = set(schema.get("properties", {}).keys())
-    missing_root = sorted(root_req - set(lock.keys()))
-    if missing_root:
-        errors.append(f"[A7] upstreams.lock.json missing required root keys: {missing_root}")
-    if schema.get("additionalProperties") is False:
-        extra_root = sorted(set(lock.keys()) - root_allowed)
-        if extra_root:
-            errors.append(f"[A7] upstreams.lock.json contains disallowed extra root keys: {extra_root}")
-
-    algo_enum = schema["properties"]["digest_algorithm"]["enum"]
-    norm_enum = schema["properties"]["normalization"]["enum"]
-    if lock.get("digest_algorithm") not in algo_enum:
-        errors.append(f"[A7] Invalid digest_algorithm {lock.get('digest_algorithm')!r}; expected {algo_enum}")
-    if lock.get("normalization") not in norm_enum:
-        errors.append(f"[A7] Invalid normalization {lock.get('normalization')!r}; expected {norm_enum}")
+    errors.extend(validate_json_schema(lock, schema, "$"))
 
     entries = lock.get("entries")
     if not isinstance(entries, list) or not entries:
-        return errors + ["[A7] upstreams.lock.json must contain a non-empty 'entries' array"]
+        return errors or ["[A7] upstreams.lock.json must contain a non-empty 'entries' array"]
 
     item_schema = schema["properties"]["entries"]["items"]
     entry_req = set(item_schema.get("required", []))
@@ -542,11 +584,32 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         meta_path = staging_dir / "_staging_meta.json"
         if not meta_path.exists():
             raise SystemExit(f"Missing staging metadata at {meta_path}")
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            print(f"[REFUSED] Invalid staging metadata JSON at {meta_path}: {exc}")
+            return 1
 
-        pre_local = meta.get("pre_stage_local_digests", {})
+        if (
+            not isinstance(meta, dict)
+            or not isinstance(meta.get("latest_sha"), str)
+            or not HEX40_RE.match(meta["latest_sha"])
+            or not isinstance(meta.get("upstream_digests"), dict)
+            or not meta["upstream_digests"]
+            or not isinstance(meta.get("pre_stage_local_digests"), dict)
+            or not meta["pre_stage_local_digests"]
+            or not isinstance(meta.get("upstream_changed_files"), list)
+            or not all(isinstance(x, str) for x in meta["upstream_changed_files"])
+        ):
+            print(
+                f"[REFUSED] Incomplete or legacy staging metadata in {meta_path}; "
+                "re-stage with `upgrade <skill> --apply` and merge before accepting."
+            )
+            return 1
+
+        pre_local = meta["pre_stage_local_digests"]
         cur_local = current_target_digests(root, entry)
-        changed_upstream = meta.get("upstream_changed_files", [])
+        changed_upstream = meta["upstream_changed_files"]
 
         if changed_upstream and cur_local == pre_local:
             if not (args.no_local_changes_needed and (args.reason or "").strip()):
@@ -573,8 +636,14 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
             if "upstream_digests" in entry:
                 entry["upstream_digests"] = meta["upstream_digests"]
 
-        save_lock(root, lock)
-        if run_audit(root) != 0:
+        try:
+            save_lock(root, lock)
+            audit_rc = run_audit(root)
+        except Exception as exc:
+            audit_rc = 1
+            print(f"[ERROR] audit_skills.py failed to execute ({exc}); rolling back...")
+
+        if audit_rc != 0:
             lockfile_path(root).write_bytes(orig_lock_bytes)
             print(f"[ROLLBACK] audit_skills.py failed; restored skills/upstreams.lock.json and kept {staging_dir.relative_to(root)}")
             return 1

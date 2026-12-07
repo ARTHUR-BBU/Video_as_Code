@@ -231,7 +231,7 @@
       "pinned_commit": "aa3806d9817883d1c9d7a0a31d14d22d2da06571",
       "file_digests": {
         "SKILL.md": "sha256:dc71887f3c984484c58afb837cb88342955edf34ba50f198cb2c2a31b347c138",
-        "measure.mjs": "sha256:53299acd5724dec211f366ef6f8fea3340caea0afef2740105d7dc2272d2a6b8",
+        "measure.mjs": "sha256:550bce534d438ac1aa651428a4bb1f9bc623994e7f59efd082e1ad651b385cc3",
         "canvas/canvas.js": "sha256:35759c6b900507021b887378082907c8a26b688e304df74776ad770574a80278",
         "canvas/index.html": "sha256:85113ffd9e9e281ec53b96eb473244199e0762ad9c8772e2c3354a0f6d32aa89"
       },
@@ -242,7 +242,7 @@
         "canvas/index.html": "sha256:85113ffd9e9e281ec53b96eb473244199e0762ad9c8772e2c3354a0f6d32aa89"
       },
       "local_patches": [
-        "Windows CDP transport fix in measure.mjs (--remote-debugging-port=0 + WebSocket on win32)"
+        "Windows CDP transport fix in measure.mjs (--remote-debugging-port=0 + DevToolsActivePort/WebSocket on win32)"
       ],
       "last_checked_at": "2026-12-07T02:54:00Z",
       "last_upgraded_at": "2026-12-07T02:54:00Z"

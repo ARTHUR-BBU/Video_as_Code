@@ -86,19 +86,55 @@ async function withPage(fn) {
 
   let sendTransport
   if (useWebSocket) {
+    const activePortPath = join(profile, 'DevToolsActivePort')
     const wsUrl = await new Promise((ok, fail) => {
       let stderrBuf = ''
       let settled = false
+      const settleOk = (u) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        clearInterval(poller)
+        ok(u)
+      }
+      const settleFail = (err) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        clearInterval(poller)
+        fail(err)
+      }
       const timer = setTimeout(() => {
-        if (!settled) { settled = true; fail(new Error(`Timed out waiting for DevTools WebSocket URL. stderr=${stderrBuf.slice(0, 400)}`)) }
+        settleFail(new Error(`Timed out waiting for DevTools WebSocket URL. stderr=${stderrBuf.slice(0, 400)}`))
       }, 15_000)
+      const tryActivePort = () => {
+        if (!existsSync(activePortPath)) return false
+        try {
+          const lines = readFileSync(activePortPath, 'utf8').trim().split(/\r?\n/)
+          const port = lines[0]?.trim()
+          const wsPath = lines[1]?.trim()
+          if (port && wsPath && /^\d+$/.test(port)) {
+            settleOk(`ws://127.0.0.1:${port}${wsPath}`)
+            return true
+          }
+        } catch {}
+        return false
+      }
+      const poller = setInterval(tryActivePort, 100)
       browser.stderr.on('data', (chunk) => {
         stderrBuf += chunk.toString('utf8')
         const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s\r\n]+)/)
-        if (m && !settled) { settled = true; clearTimeout(timer); ok(m[1]) }
+        if (m) settleOk(m[1])
       })
       browser.once('exit', (code) => {
-        if (!settled) { settled = true; clearTimeout(timer); fail(new Error(`Browser exited (${code}) before DevTools WebSocket ready. stderr=${stderrBuf.slice(0, 400)}`)) }
+        // On Windows, Chrome/Edge launcher processes can exit 0 immediately after handing off to the real browser process.
+        if (code !== 0 && code !== null) {
+          setTimeout(() => {
+            if (!tryActivePort()) {
+              settleFail(new Error(`Browser exited (${code}) before DevTools WebSocket ready. stderr=${stderrBuf.slice(0, 400)}`))
+            }
+          }, 500)
+        }
       })
     })
     ws = new WebSocket(wsUrl)
@@ -140,6 +176,7 @@ async function withPage(fn) {
     await send('Runtime.enable')
     return await fn(send, events, errors)
   } finally {
+    try { if (useWebSocket && ws?.readyState === 1) await timeout(raw('Browser.close').catch(() => {}), 2000) } catch {}
     try { ws?.close() } catch {}
     browser.kill()
     await new Promise((r) => setTimeout(r, 300))
