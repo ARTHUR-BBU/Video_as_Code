@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 Video-as-Code Automated Skill Architecture & Routing Audit Gate
-Enforces Evolution Lessons A1, A2, A3, A4, A6 as executable CI assertions:
+Enforces Evolution Lessons A1, A2, A3, A4, A6, A7 as executable CI assertions:
   1. A2 (1:1 Alignment): ROUTER.md §1 slots == manifest.json slots == DEPENDENCIES.md §1 rows == skills/*/SKILL.md
   2. A2 (Status Enum): status strings in ROUTER.md, manifest.json, and DEPENDENCIES.md match schema enum & each other
   3. A6 (Unique Names): frontmatter `name:` across skills/*/SKILL.md are strictly unique
   4. A1 (Disambiguation): no `MANDATORY SUPREME` hijack in orchestrator; mutex pairs carry `disambiguation`
   5. A4 (Canonical Paths): no bare `scripts/...` cross-skill references in director/SKILL.md or ROUTER.md
   6. A3 (Local Schema): manifest.json `$schema` resolves to an existing local file on disk
+  7. A7 (Upstream Provenance): upstreams.lock.json validates schema, pinned commits, and LF-normalized SHA-256 digests
 
 Usage:
   python skills/motion-video-director/scripts/audit_skills.py
@@ -17,6 +18,9 @@ import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sync_upstream_skills import verify_lockfile
 
 
 def parse_frontmatter(md_text: str) -> dict:
@@ -112,7 +116,18 @@ def main() -> int:
     dir_desc = skill_frontmatters.get("motion-video-director", {}).get("description", "")
     if "MANDATORY SUPREME" in dir_desc:
         errors.append("[A1] motion-video-director description still contains 'MANDATORY SUPREME' routing hijack")
-    for mutex_owner in ("motion-video-deconstruct", "motion2code", "earshot", "real-sound"):
+    for mutex_owner in (
+        "motion-video-deconstruct",
+        "motion2code",
+        "earshot",
+        "real-sound",
+        "cinetic",
+        "taste-skill",
+        "filming-software",
+        "photographing-software",
+        "device-frames",
+        "extract-taste",
+    ):
         if not manifest_owners.get(mutex_owner, {}).get("disambiguation"):
             errors.append(f"[A1] Missing `disambiguation` field in manifest.json for mutex slot {mutex_owner!r}")
 
@@ -126,8 +141,11 @@ def main() -> int:
             if re.search(r"(?<![/\w-])scripts/[a-zA-Z0-9_/-]+\.(?:py|mjs|ts|sh)", line):
                 errors.append(f"[A4] Bare scripts/ path in {check_file.name}:{line_no} -> {line.strip()}")
 
+    # 6. Check upstream provenance & LF-normalized SHA-256 digests (A7)
+    errors.extend(verify_lockfile(repo_root))
+
     print("\n" + "=" * 76)
-    print("VIDEO-AS-CODE AUTOMATED SKILL ARCHITECTURE & ROUTING AUDIT (A1/A2/A3/A4/A6)")
+    print("VIDEO-AS-CODE AUTOMATED SKILL ARCHITECTURE & ROUTING AUDIT (A1/A2/A3/A4/A6/A7)")
     print("=" * 76)
     print(f"  Skills on disk     : {len(disk_owners)} ({', '.join(sorted(disk_owners))})")
     print(f"  Manifest / ROUTER  : {len(manifest_owners)} / {len(router_owners)} (DEPENDENCIES: {len(deps_owners)})")
@@ -145,8 +163,9 @@ def main() -> int:
     print("  [PASS] A3: Local $schema exists & status enums valid")
     print("  [PASS] A4: Canonical skills/<skill>/scripts/... path convention clean")
     print("  [PASS] A6: Zero duplicate skill names")
+    print("  [PASS] A7: Upstream provenance lockfile & LF-normalized SHA-256 digests valid")
     print("=" * 76)
-    print("OVERALL VERDICT: SKILLS_AUDIT_PASSED (5/5)\n")
+    print("OVERALL VERDICT: SKILLS_AUDIT_PASSED (6/6)\n")
     return 0
 
 

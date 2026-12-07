@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "./skills-upstreams.v1.json",
+  "title": "Video-as-Code Upstream Skills Provenance Lockfile v1",
+  "type": "object",
+  "required": ["version", "digest_algorithm", "normalization", "entries"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "string" },
+    "digest_algorithm": { "type": "string", "enum": ["sha256"] },
+    "normalization": { "type": "string", "enum": ["lf-utf8"] },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "local_skill",
+          "origin_type",
+          "integration_mode",
+          "upstream",
+          "pinned_commit",
+          "file_digests",
+          "local_patches",
+          "last_checked_at",
+          "last_upgraded_at"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "local_skill": { "type": "string", "minLength": 1 },
+          "origin_type": {
+            "type": "string",
+            "enum": ["third-party", "in-repo", "external-spec"]
+          },
+          "integration_mode": {
+            "type": "string",
+            "enum": ["mirror", "adapted-fork", "absorbed-rules", "native"]
+          },
+          "upstream": {
+            "type": ["object", "null"],
+            "required": ["repo", "branch", "path", "license"],
+            "properties": {
+              "repo": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+              "branch": { "type": "string", "minLength": 1 },
+              "path": { "type": "string", "minLength": 1 },
+              "license": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+          },
+          "pinned_commit": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "file_digests": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          "upstream_digests": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          "absorbed_into": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "local_patches": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "last_checked_at": { "type": "string", "minLength": 10 },
+          "last_upgraded_at": { "type": "string", "minLength": 10 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

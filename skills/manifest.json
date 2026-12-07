@@ -1,6 +1,6 @@
 {
   "$schema": "./schemas/skills-manifest.v1.json",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "routing_policy": "skills/ROUTER.md",
   "orchestrator_policy": "skills/motion-video-director/SKILL.md",
   "script_path_convention": "skills/<skill>/scripts/<script>",
@@ -11,6 +11,7 @@
       "path": "skills/cinetic/SKILL.md",
       "status": "ready-in-repo",
       "pipeline": ["earshot", "motion-video-director"],
+      "disambiguation": "Use for motion-design / kinetic typography / Bento-grid Remotion launch films; if the user wants a website/app filmed on a realistic 3D device screen with camera lens depth-of-field and hard cuts, use filming-software instead.",
       "triggers": ["launch film", "product video", "promo clip", "new video from scratch", "做产品宣传片", "从零做视频"],
       "excludes": ["rebuild existing video as SVG", "deconstruct MP4 to blueprint", "landing page UI"],
       "dependencies": ["node >= 22", "ffmpeg >= 6", "python >= 3.11", "earshot 0.4+ (optional for audio kit)"],
@@ -70,6 +71,7 @@
       "path": "skills/taste-skill/SKILL.md",
       "status": "ready-in-repo",
       "pipeline": [],
+      "disambiguation": "Use to design or polish a website, landing page, or app UI from scratch; if the user first wants to extract a palette/type/element taste canvas from an existing URL, image, or video, use extract-taste first.",
       "triggers": ["landing page", "dashboard", "web app UI", "redesign site", "落地页", "后台看板"],
       "excludes": ["rendered MP4 video production"],
       "dependencies": ["node", "playwright (for inspect.mjs)"],
@@ -85,6 +87,54 @@
       "excludes": ["never primary entry point when cinetic/motion2code/motion-video-deconstruct/taste-skill/earshot/real-sound matches"],
       "dependencies": ["python + numpy + ffmpeg (for skills/motion-video-director/scripts/motion_qa_gate.py)"],
       "fallback": "N/A"
+    },
+    {
+      "slot": "filmed_software_product_video",
+      "owner": "filming-software",
+      "path": "skills/filming-software/SKILL.md",
+      "status": "ready-in-repo",
+      "pipeline": ["photographing-software", "device-frames", "motion-video-director"],
+      "disambiguation": "Use when filming a live website or app on a realistic device screen with camera moves, hard cuts, and frame-by-frame MP4 rendering; for kinetic typography / Remotion motion-graphics films, use cinetic.",
+      "triggers": ["filming software", "product film on device", "3D device screen film", "软件实拍宣传片"],
+      "excludes": ["kinetic typography from scratch", "flat inline SVG loop"],
+      "dependencies": ["node >= 18", "headless Chrome/CDP", "ffmpeg"],
+      "fallback": "Use cinetic for non-photographic motion-graphics launch films"
+    },
+    {
+      "slot": "photographic_software_stills",
+      "owner": "photographing-software",
+      "path": "skills/photographing-software/SKILL.md",
+      "status": "ready-in-repo",
+      "pipeline": ["device-frames"],
+      "disambiguation": "Use for photographic 3D stills of software on a laptop/display/phone with depth of field and room light; for moving multi-shot MP4 films, use filming-software; for clean 2D vector device frames, use device-frames.",
+      "triggers": ["photographing software", "3D desk shot", "product photo with DOF", "软件实拍静帧图"],
+      "excludes": ["multi-shot MP4 film", "flat 2D mockup frame"],
+      "dependencies": ["node >= 18", "headless Chrome/CDP", "three.js (WebGL)"],
+      "fallback": "Use device-frames for clean 2D vector/CSS hardware framing"
+    },
+    {
+      "slot": "hardware_device_framing",
+      "owner": "device-frames",
+      "path": "skills/device-frames/SKILL.md",
+      "status": "ready-in-repo",
+      "pipeline": [],
+      "disambiguation": "Use for clean 2D CSS/SVG hardware frames (phone, foldable, tablet, watch, laptop, monitor, browser); for 3D room/lens depth-of-field stills, use photographing-software.",
+      "triggers": ["device frame", "App Store mockup", "phone frame", "browser frame", "硬件设备框"],
+      "excludes": ["3D room lighting and lens blur"],
+      "dependencies": ["none (CSS/SVG/HTML)"],
+      "fallback": "N/A"
+    },
+    {
+      "slot": "extract_visual_taste_canvas",
+      "owner": "extract-taste",
+      "path": "skills/extract-taste/SKILL.md",
+      "status": "ready-in-repo",
+      "pipeline": ["taste-skill"],
+      "disambiguation": "Use to measure and extract palette, fonts, type scale, and key UI elements from a URL, image, or video into a live editable taste/<slug>/index.html canvas; to build a full site/app from scratch, use taste-skill.",
+      "triggers": ["extract taste", "study style", "build in the style of", "提取设计味觉画布"],
+      "excludes": ["full production app build without reference extraction"],
+      "dependencies": ["node >= 18", "headless Chromium (optional; eye fallback supported)"],
+      "fallback": "Manual visual measurement into taste/<slug>/index.html"
     }
   ]
 }
