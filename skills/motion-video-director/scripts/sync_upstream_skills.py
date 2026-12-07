@@ -627,6 +627,23 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
         entry["last_upgraded_at"] = now
         if mode == "absorbed-rules":
             entry["upstream_digests"] = meta["upstream_digests"]
+            absorbed_targets = {t.replace("\\", "/") for t in (entry.get("absorbed_into") or [])}
+            for other in lock.get("entries", []):
+                if other.get("integration_mode") == "absorbed-rules":
+                    continue
+                other_skill = other.get("local_skill", "")
+                other_digests = other.get("file_digests")
+                if not isinstance(other_digests, dict):
+                    continue
+                updated_other = False
+                for rel_f in list(other_digests.keys()):
+                    repo_rel = f"skills/{other_skill}/{rel_f}".replace("\\", "/")
+                    target_p = root / repo_rel
+                    if repo_rel in absorbed_targets and target_p.exists():
+                        other_digests[rel_f] = sha256_lf_bytes(target_p.read_bytes())
+                        updated_other = True
+                if updated_other:
+                    other["last_upgraded_at"] = now
         else:
             new_digests: dict[str, str] = {}
             for rel_f in entry["file_digests"]:
