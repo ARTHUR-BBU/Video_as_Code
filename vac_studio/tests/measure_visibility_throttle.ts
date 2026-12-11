@@ -587,7 +587,9 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   } catch (err: any) {
     failureReason = `TC-SYNC-03 real CDP rVFC execution error: ${err.message}`;
   } finally {
-    harness?.close();
+    if (harness) {
+      await harness.closeAsync();
+    }
     if (studio) {
       await studio.stop();
     }

@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-SYNC-03",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
-  "evaluatedAt": "2026-12-11T02:04:03.547Z",
+  "evaluatedAt": "2026-12-11T02:47:24.953Z",
   "driver": "CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_AUDIO_OUTPUT_TIMESTAMP_RVFC",
   "freezeTargetFrame": 300,
   "hiddenDurationMs": 3000,
@@ -31,7 +31,7 @@
     "firstSampledMediaTimeS": 5.0333,
     "bogusSamplesWhileHidden": 0,
     "recoveryFrames": 1,
-    "postRecoveryMaxAbsErrorMs": 3.422,
+    "postRecoveryMaxAbsErrorMs": 3.294,
     "postRecoverySampleCount": 60,
     "hasPhysicalVariance": true
   },

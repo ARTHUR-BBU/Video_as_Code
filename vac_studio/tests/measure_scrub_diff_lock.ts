@@ -496,7 +496,9 @@ export async function runScrubDiffLockBenchmark(): Promise<ScrubDiffLockSummary>
   } catch (err: any) {
     failureReason = `TC-SYNC-02 WebCodecs execution error: ${err.message}`;
   } finally {
-    harness?.close();
+    if (harness) {
+      await harness.closeAsync();
+    }
     if (studio) {
       await studio.stop();
     }

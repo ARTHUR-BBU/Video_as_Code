@@ -38,6 +38,7 @@ export async function runM13GateMasterSuite(): Promise<M13GateMasterSummary> {
   console.log('='.repeat(80));
 
   const c1 = await runScrubDiffLockBenchmark();
+  await new Promise((r) => setTimeout(r, 500));
   const c2 = await runVisibilityThrottleBenchmark();
 
   const totalDuration = +((performance.now() - tStart) / 1000).toFixed(2);

@@ -43,7 +43,11 @@ export async function launchStudio(options: { daemonStartPort?: number; viewport
       server: {
         port: viewportPort,
         strictPort: false,
-        host: '127.0.0.1'
+        host: '127.0.0.1',
+        hmr: false,
+        watch: {
+          ignored: ['**/tests/**', '**/.vac/**']
+        }
       },
       esbuild: {
         jsx: 'automatic'
