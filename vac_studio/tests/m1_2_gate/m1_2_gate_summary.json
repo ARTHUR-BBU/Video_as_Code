@@ -1,8 +1,8 @@
 {
   "acceptanceGate": "M1.2_MOTION_IR_AST_BIDIRECTIONAL_SYNCHRONIZATION",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §3.3, §3.4, §8.3)",
-  "evaluatedAt": "2026-12-07T06:00:19.967Z",
-  "totalDurationSeconds": 4.01,
+  "evaluatedAt": "2026-12-11T01:12:57.403Z",
+  "totalDurationSeconds": 4.16,
   "mode": "GATE_EVALUATION",
   "criteria": {
     "c1_mdzPatching": {

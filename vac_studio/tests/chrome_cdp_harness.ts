@@ -73,7 +73,7 @@ export class ChromeCdpHarness {
         ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
         : [
             '--enable-gpu-rasterization',
-            '--enable-zero-copy',
+            '--disable-accelerated-video-decode',
             '--ignore-gpu-blocklist',
             '--use-gl=angle',
             ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])

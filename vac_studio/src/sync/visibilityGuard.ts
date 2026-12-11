@@ -154,11 +154,11 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const tVideoS = metadata.mediaTime;
       const errorS = tVideoS - tAudioS;
 
-      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=8.0, Ki=1.0)
-      if (Math.abs(errorS) > 0.003) {
+      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8, 5ms deadband)
+      if (Math.abs(errorS) > 0.005) {
         integralErrorS = Math.max(-0.02, Math.min(0.02, integralErrorS + errorS * (1 / fps)));
-        const targetRate = Math.max(0.92, Math.min(1.08, 1.0 - 8.0 * errorS - 1.0 * integralErrorS));
-        if (Math.abs(targetRate - video.playbackRate) > 0.003) {
+        const targetRate = Math.max(0.95, Math.min(1.05, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
+        if (Math.abs(targetRate - video.playbackRate) > 0.005) {
           video.playbackRate = targetRate;
         }
       } else if (video.playbackRate !== 1.0) {
@@ -234,6 +234,8 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
         new Promise<void>((resolve) => setTimeout(resolve, 50))
       ]);
+      // Offset 8ms into the 16.67ms VSync period so WallClockTimeSource sits in mid-VSync (~8.3ms margin on both sides)
+      await new Promise<void>((resolve) => setTimeout(resolve, 8));
       if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;
@@ -278,16 +280,17 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     if (video) {
       video.pause();
       if (video.src) {
+        const exactSeekTimeS = (targetFrame + 0.05) / fps;
         drawVideoFrameToCanvas(video, targetFrame, targetTimeS);
-        if (Math.abs(video.currentTime - targetTimeS) > 0.0005) {
+        if (Math.abs(video.currentTime - exactSeekTimeS) > 0.0001) {
           video.addEventListener(
             'seeked',
             () => {
-              drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
+              drawVideoFrameToCanvas(video, targetFrame, targetTimeS);
             },
             { once: true }
           );
-          video.currentTime = targetTimeS;
+          video.currentTime = exactSeekTimeS;
         }
       }
     }
