@@ -144,13 +144,62 @@ export class ChromeCdpHarness {
     throw new Error(`TIMEOUT waiting for browser condition: ${expression}`);
   }
 
+  public getUserDataDir(): string {
+    return this.tempHandle.dir;
+  }
+
+  public async closeAsync(): Promise<void> {
+    try {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        await this.send('Browser.close', {}, 2000).catch(() => {});
+      }
+    } catch {}
+
+    if (this.chrome.exitCode === null) {
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          this.chrome.once('exit', () => resolve());
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2000))
+      ]);
+    }
+
+    const deadline = performance.now() + 1000;
+    while (performance.now() < deadline) {
+      try {
+        await fetch(`http://127.0.0.1:${this.cdpPort}/json/version`);
+        await new Promise((r) => setTimeout(r, 40));
+      } catch {
+        break;
+      }
+    }
+
+    this.close();
+
+    for (let i = 0; i < 5; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+
   close() {
     try {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try {
+          this.ws.send(JSON.stringify({ id: this.msgId++, method: 'Browser.close', params: {} }));
+        } catch {}
+      }
       this.ws?.close();
-      if (process.platform === 'win32' && this.chrome.pid) {
-        spawnSync('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
-      } else {
-        this.chrome.kill();
+      if (this.chrome.exitCode === null) {
+        if (process.platform === 'win32' && this.chrome.pid) {
+          spawnSync('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
+        } else {
+          this.chrome.kill();
+        }
       }
     } catch {}
     try {

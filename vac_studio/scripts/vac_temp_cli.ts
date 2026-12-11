@@ -30,29 +30,38 @@ function main(): void {
       const category = getArg('--category') || 'general';
       const label = getArg('--label');
       const runId = getArg('--run-id');
+      const ownerPidRaw = getArg('--owner-pid');
+      const ownerPid = ownerPidRaw ? Number(ownerPidRaw) : process.ppid > 0 ? process.ppid : process.pid;
       const skipSweep = process.argv.includes('--skip-sweep');
-      const handle = createVacTempDir(category, { root: rootArg, label, runId, skipSweep });
+      const handle = createVacTempDir(category, { root: rootArg, label, runId, ownerPid, skipSweep });
       console.log(
         JSON.stringify({
           dir: handle.dir,
           root: handle.root,
           category: handle.category,
-          runId: handle.runId
+          runId: handle.runId,
+          ownerPid: handle.ownerPid,
+          ownerToken: handle.ownerToken
         })
       );
       return;
     }
     case 'complete': {
       const dir = getArg('--dir');
+      const token = getArg('--token');
       if (!dir) throw new Error('Missing --dir');
-      markVacTempDirCompleted(dir, rootArg);
+      markVacTempDirCompleted(dir, { root: rootArg, ownerToken: token });
       console.log(JSON.stringify({ dir: path.resolve(dir), completed: true }));
       return;
     }
     case 'release': {
       const dir = getArg('--dir');
+      const token = getArg('--token');
       if (!dir) throw new Error('Missing --dir');
-      const deleted = releaseVacTempDir(dir, rootArg);
+      const deleted = releaseVacTempDir(dir, { root: rootArg, ownerToken: token });
+      if (!deleted) {
+        throw new Error(`VAC_TEMP_RELEASE_INCOMPLETE: "${path.resolve(dir)}" still exists`);
+      }
       console.log(JSON.stringify({ dir: path.resolve(dir), deleted }));
       return;
     }
@@ -62,12 +71,19 @@ function main(): void {
       return;
     }
     default: {
-      console.error('Usage: vac_temp_cli.ts <root|alloc|complete|release|sweep> [--category <name>] [--label <name>] [--run-id <id>] [--dir <path>] [--root <path>]');
+      console.error(
+        'Usage: vac_temp_cli.ts <root|alloc|complete|release|sweep> [--category <name>] [--label <name>] [--run-id <id>] [--owner-pid <pid>] [--dir <path>] [--token <ownerToken>] [--root <path>]'
+      );
       process.exit(1);
     }
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  main();
+  try {
+    main();
+  } catch (err: any) {
+    console.error(`[VAC-TEMP-CLI-ERROR] ${err?.message || String(err)}`);
+    process.exit(1);
+  }
 }

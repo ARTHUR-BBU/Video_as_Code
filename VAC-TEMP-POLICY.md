@@ -4,42 +4,44 @@
 - **默认根路径（Windows）**：`D:\VacTemp`
 - **环境变量覆盖**：`VAC_TEMP_ROOT`（未设置时默认 `D:\VacTemp`；非 Windows 平台默认 `<os.tmpdir()>/VacTemp`）。
 - **回退策略**：启动时自动创建根目录并做可写性探测；仅当首选根目录不可用或不可写时，打印 `[VAC-TEMP] WARNING` 后回退到系统临时目录下的 `VacTemp` 子目录。
-- **标准目录命名**：
+- **标准目录命名与归属元数据**：
   ```text
   <VAC_TEMP_ROOT>\<category>\<runId>\
   ```
-  其中：
   - `category`：按用途分类，推荐 `cdp`、`audit`、`flag`、`ab`、`dxva`、`general`。
-  - `runId`：`<ISO时间戳>-p<PID>-<6位随机hex>[-<label>]`（也可显式传入合法 `runId`）。
-  - 每个活跃运行目录内写入 `.vac-in-use.json`（包含 `pid`、`startedAt`、`category`、`runId`、`label`）。
+  - `runId`：`<ISO时间戳>-p<ownerPid>-<6位随机hex>[-<label>]`（显式指定重复 `runId` 时必须报 `VAC_TEMP_DUPLICATE_RUN_ID` 拒绝，绝不复用或破坏已有目录）。
+  - 每个由 VAC 分配的目录内写入两份元数据：
+    1. `.vac-meta.json`（`managedBy: "vac-temp"`、`ownerToken`、`runId`、`category`、`createdAt`）：**归属校验依据**。任何无此元数据的目录（如用户自有目录 `personal/pictures`）一律视为未托管目录，`sweep` 与 `release` 绝对跳过/拒绝。
+    2. `.vac-in-use.json`（`pid`、`ownerToken`、`startedAt`、`category`、`runId`）：**活跃租约标记**。外置调用方必须通过 `--owner-pid`（CLI 默认绑定长生命周期父进程 `process.ppid`）持有整个运行周期的活动标记。
 
 ## 2. 公共入口（所有脚本与 Agent 共用）
 - **TypeScript / Node.js 模块**：[`vacTemp.ts`](vac_studio/src/utils/vacTemp.ts)
   - `resolveVacTempRoot()`
-  - `createVacTempDir(category, options?)` -> `{ dir, root, category, runId, cleanup(), markCompleted() }`
+  - `createVacTempDir(category, options?)` -> `{ dir, root, category, runId, ownerPid, ownerToken, cleanup(), markCompleted() }`
   - `sweepVacTemp(options?)`
-  - `markVacTempDirCompleted(dirPath, root?)`
-  - `releaseVacTempDir(dirPath, root?)`
+  - `markVacTempDirCompleted(dirPath, options?)`
+  - `releaseVacTempDir(dirPath, options?)`
 - **跨工具 CLI 入口**（供 Codex CLI、PowerShell、Python 外置审计脚本调用）：[`vac_temp_cli.ts`](vac_studio/scripts/vac_temp_cli.ts)
-  - `npx tsx vac_studio/scripts/vac_temp_cli.ts alloc --category audit --label m13`
-  - `npx tsx vac_studio/scripts/vac_temp_cli.ts complete --dir <dir>`（审计保留但不删除时摘除 `.vac-in-use.json`）
-  - `npx tsx vac_studio/scripts/vac_temp_cli.ts release --dir <dir>`（运行结束立即删除）
+  - `npx tsx vac_studio/scripts/vac_temp_cli.ts alloc --category audit --label m13 [--owner-pid <pid>]`（输出含 `dir` 与 `ownerToken` 的 JSON）
+  - `npx tsx vac_studio/scripts/vac_temp_cli.ts complete --dir <dir> --token <ownerToken>`（审计保留但不删除时摘除 `.vac-in-use.json`）
+  - `npx tsx vac_studio/scripts/vac_temp_cli.ts release --dir <dir> --token <ownerToken>`（先自动注销目录内嵌套的 Git worktree，再彻底删除目录）
   - `npx tsx vac_studio/scripts/vac_temp_cli.ts sweep`
   - `npx tsx vac_studio/scripts/vac_temp_cli.ts root`
 
-## 3. 自动清理策略与触发时机
+## 3. 自动清理与安全边界
 - **不建常驻后台服务或系统计划任务**：全部清扫挂在“每次运行开始时（`createVacTempDir`）”与“运行结束时（`try/finally`）”。
-- **用完即删**：正常结束或捕获异常退出时，必须在 `try/finally` 中调用 `cleanup()`（或 CLI `release`）立即删除本次创建的目录。
-- **活动运行保护**：
-  - 带有 `.vac-in-use.json` 且对应 `pid` 仍存活的目录，**任何清理均跳过**（哪怕已超过 24 小时）。
-  - 创建或修改时间在 **30 分钟内** 的目录，启动清扫与历史清理一律跳过，防止误删并行 Agent（如 Codex CLI / Antigravity）正在使用的目录。
-  - 进程被强杀导致 `.vac-in-use.json` 残留但 `pid` 已退出且超过 30 分钟的目录，视为可回收残留，由下一次启动清扫自动删除。
-- **24 小时过期回收**：启动清扫删除修改时间超过 24 小时且未受保护的子目录；被占用无法删除的跳过。
-- **审计目录保留上限（`audit` 类）**：最多保留 **最近 3 份已完成**（非活跃且无 `.vac-in-use.json`）的 `audit` 目录；超过 3 份时按最旧优先删除（且仍受 24h 与 5GB 约束）。需要长期保留的审计结论、关键日志与探针报告，应归档到仓库固定目录 `reports/audits/`，不得留在临时目录。
-- **5 GB 总量上限**：启动清扫统计 `VAC_TEMP_ROOT` 总占用；超过 5 GB 时按最旧优先删除非受保护目录。若剩余目录全部受保护仍超限，打印 `[VAC-TEMP-QUOTA-WARNING]` 告警而不强杀或误删活跃目录。
+- **用完即删与跨进程防误删**：
+  - 正常结束或捕获异常退出时，必须在 `try/finally` 中调用 `cleanup()`（或 CLI `release --dir <dir> --token <ownerToken>`）。
+  - 若目标目录仍持有存活 PID 的 `.vac-in-use.json`，且调用方未提供匹配的 `ownerToken`，`release` / `complete` 必须报错退出并保留目录，绝不允许跨运行误删。
+- **Git worktree 完整回收**：`release` 与 `sweep` 在删除目录前会自动检测并执行 `git worktree remove --force` + `git worktree prune` 注销嵌套的 Git worktree，防止仓库内留下悬空 worktree 注册。
+- **浏览器关闭**：`ChromeCdpHarness` 必须调用 `await harness.closeAsync()`（发送 CDP `Browser.close` 并等待进程与调试端口退出后再清理 `D:\VacTemp\cdp\` 配置目录），避免浏览器锁文件残留。
+- **活动与 30 分钟保护 / 24h TTL / 3 份审计 / 5 GB 上限**：
+  - 存活 PID 或修改时间 `< 30 分钟` 的目录一律跳过；
+  - 非保护且 `> 24 小时` 的已托管目录自动回收；
+  - `audit` 类最多保留最近 3 份已完成目录（长期保留的审计结论与日志应归档至 `reports/audits/`）；
+  - 总量超 5 GB 时按最旧优先清理非保护目录，全受保护仍超限则打印 `[VAC-TEMP-QUOTA-WARNING]`。
 
 ## 4. 禁止事项
-- 禁止在 `vac_studio` 或外置审计脚本中直接调用 `os.tmpdir()`、`tempfile.mkdtemp`、`$env:TEMP` 拼接 `vac-cdp-*`、`vac-m13-*`、`vac-flag-*`、`vac-ab-*`、`vac-dxva-*` 等临时目录。
-- 禁止修改用户级或系统级 `TEMP` / `TMP` 环境变量，禁止修改注册表，禁止创建计划任务。
-- 禁止对 `Temp` 或 `D:\VacTemp` 使用 junction / 符号链接；所有路径操作必须先校验目标路径严格位于已解析的 `VAC_TEMP_ROOT` 内且非符号链接。
-- 禁止触碰 `C:\Windows`、`C:\ProgramData`、`C:\Users\<user>\.codex`、`C:\Users\<user>\.gemini` 及其他非 `vac-*` 临时文件。
+- 禁止直接调用 `os.tmpdir()`、`tempfile.mkdtemp`、`$env:TEMP` 拼接 `vac-*` 临时目录。
+- 禁止修改用户级或系统级 `TEMP` / `TMP` 环境变量，禁止修改注册表，禁止创建计划任务，禁止对 Temp 使用 junction / 符号链接。
+- 禁止触碰 `C:\Windows`、`C:\ProgramData`、`C:\Users\<user>\.codex`、`C:\Users\<user>\.gemini` 及任何未托管目录。
