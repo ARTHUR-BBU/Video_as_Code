@@ -7,20 +7,24 @@
  * 3. HyperFrames Three.js/GSAP deterministic postMessage seek verification
  */
 
-import { spawn, ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
+import { createVacTempDir, VacTempDirHandle } from '../src/utils/vacTemp.js';
 
 export class ChromeCdpHarness {
   public chrome: ChildProcess;
   public ws: WebSocket | null = null;
   public cdpPort: number;
   private msgId = 1;
+  private tempHandle: VacTempDirHandle;
 
   constructor(cdpPort = 9225) {
     this.cdpPort = cdpPort;
+    this.tempHandle = createVacTempDir('cdp', { label: 'chrome' });
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
     this.chrome = spawn(chromePath, [
       '--headless=new',
+      `--user-data-dir=${this.tempHandle.dir}`,
       `--remote-debugging-port=${cdpPort}`,
       '--no-proxy-server',
       '--proxy-server=direct://',
@@ -140,14 +144,85 @@ export class ChromeCdpHarness {
     throw new Error(`TIMEOUT waiting for browser condition: ${expression}`);
   }
 
-  close() {
+  public getUserDataDir(): string {
+    return this.tempHandle.dir;
+  }
+
+  public async closeAsync(): Promise<void> {
     try {
-      this.ws?.close();
-      if (process.platform === 'win32' && this.chrome.pid) {
-        spawn('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F']);
-      } else {
-        this.chrome.kill();
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        await this.send('Browser.close', {}, 2000).catch(() => {});
       }
     } catch {}
+
+    if (this.chrome.exitCode === null) {
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          this.chrome.once('exit', () => resolve());
+        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2000))
+      ]);
+    }
+
+    const deadline = performance.now() + 1000;
+    while (performance.now() < deadline) {
+      try {
+        await fetch(`http://127.0.0.1:${this.cdpPort}/json/version`);
+        await new Promise((r) => setTimeout(r, 40));
+      } catch {
+        break;
+      }
+    }
+
+    this.close();
+
+    for (let i = 0; i < 5; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
+
+  close() {
+    try {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try {
+          this.ws.send(JSON.stringify({ id: this.msgId++, method: 'Browser.close', params: {} }));
+        } catch {}
+      }
+      this.ws?.close();
+      if (this.chrome.exitCode === null) {
+        if (process.platform === 'win32' && this.chrome.pid) {
+          spawnSync('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
+        } else {
+          this.chrome.kill();
+        }
+      }
+      if (process.platform === 'win32' && this.tempHandle.runId) {
+        const needle = this.tempHandle.runId.replace(/'/g, "''");
+        spawnSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${needle}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+          ],
+          { stdio: 'ignore', timeout: 5000 }
+        );
+      }
+    } catch {}
+    for (let i = 0; i < 8; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        if (i < 7) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
+        }
+      }
+    }
   }
 }
