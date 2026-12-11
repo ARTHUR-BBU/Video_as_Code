@@ -12,7 +12,7 @@
   - `runId`：`<ISO时间戳>-p<ownerPid>-<6位随机hex>[-<label>]`（显式指定重复 `runId` 时必须报 `VAC_TEMP_DUPLICATE_RUN_ID` 拒绝，绝不复用或破坏已有目录）。
   - 每个由 VAC 分配的目录内写入两份元数据：
     1. `.vac-meta.json`（`managedBy: "vac-temp"`、`ownerToken`、`runId`、`category`、`createdAt`）：**归属校验依据**。任何无此元数据的目录（如用户自有目录 `personal/pictures`）一律视为未托管目录，`sweep` 与 `release` 绝对跳过/拒绝。
-    2. `.vac-in-use.json`（`pid`、`ownerToken`、`startedAt`、`category`、`runId`）：**活跃租约标记**。外置调用方必须显式传入长生命周期调用方 `--owner-pid <pid>`（禁止省略或依赖 `tsx.cmd` 等短命包装进程 `ppid`）。
+    2. `.vac-in-use.json`（`pid`、`ownerToken`、`startedAt`、`category`、`runId`）：**活跃租约标记**。外置调用方必须显式传入**当前存活**的长生命周期调用方 `--owner-pid <pid>`（省略或传入已退出/不存在 PID 均报错退出 1）。
 
 ## 2. 公共入口（所有脚本与 Agent 共用）
 - **TypeScript / Node.js 模块**：[`vacTemp.ts`](vac_studio/src/utils/vacTemp.ts)
@@ -43,5 +43,5 @@
 
 ## 4. 禁止事项
 - 禁止直接调用 `os.tmpdir()`、`tempfile.mkdtemp`、`$env:TEMP` 拼接 `vac-*` 临时目录。
-- 禁止修改用户级或系统级 `TEMP` / `TMP` 环境变量，禁止修改注册表，禁止创建计划任务，禁止对 Temp 使用 junction / 符号链接。
+- 禁止修改用户级或系统级 `TEMP` / `TMP` 环境变量，禁止修改注册表，禁止创建计划任务，禁止对 Temp 使用 junction / 符号链接；所有分配、清扫与释放操作都会逐段校验 `realpath` 与重解析点，若类别目录或子目录为符号链接/Windows 联接或解析到配置根之外，立即拒绝并中止操作。
 - 禁止触碰 `C:\Windows`、`C:\ProgramData`、`C:\Users\<user>\.codex`、`C:\Users\<user>\.gemini` 及任何未托管目录。

@@ -201,13 +201,25 @@ export class ChromeCdpHarness {
           this.chrome.kill();
         }
       }
+      if (process.platform === 'win32' && this.tempHandle.runId) {
+        const needle = this.tempHandle.runId.replace(/'/g, "''");
+        spawnSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${needle}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+          ],
+          { stdio: 'ignore', timeout: 5000 }
+        );
+      }
     } catch {}
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       try {
         this.tempHandle.cleanup();
         break;
       } catch {
-        if (i < 4) {
+        if (i < 7) {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
         }
       }

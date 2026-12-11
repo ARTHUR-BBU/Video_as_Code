@@ -102,6 +102,37 @@ function isSymlinkOrReparse(targetPath: string): boolean {
   }
 }
 
+function assertRealPathInsideRoot(targetPath: string, rootPath: string): void {
+  const resolvedRoot = path.resolve(rootPath);
+  if (isSymlinkOrReparse(resolvedRoot)) {
+    throw new Error(`VAC_TEMP_SYMLINK_REJECTED: root "${resolvedRoot}" is a symlink or junction`);
+  }
+  const realRoot = fs.realpathSync.native(resolvedRoot);
+  const resolvedTarget = path.resolve(targetPath);
+  if (!isWithinRoot(resolvedTarget, resolvedRoot)) {
+    throw new Error(`VAC_TEMP_PATH_OUTSIDE_ROOT: "${resolvedTarget}" is not inside "${resolvedRoot}"`);
+  }
+  const rel = path.relative(resolvedRoot, resolvedTarget);
+  const segments = rel.split(path.sep).filter(Boolean);
+  let cursor = resolvedRoot;
+  for (const seg of segments) {
+    cursor = path.join(cursor, seg);
+    if (!fs.existsSync(cursor)) {
+      if (isSymlinkOrReparse(cursor)) {
+        throw new Error(`VAC_TEMP_SYMLINK_REJECTED: "${cursor}" is a symlink or junction`);
+      }
+      continue;
+    }
+    if (isSymlinkOrReparse(cursor)) {
+      throw new Error(`VAC_TEMP_SYMLINK_REJECTED: "${cursor}" is a symlink or junction`);
+    }
+    const realCursor = fs.realpathSync.native(cursor);
+    if (!isWithinRoot(realCursor, realRoot)) {
+      throw new Error(`VAC_TEMP_REALPATH_ESCAPES_ROOT: "${cursor}" resolves to "${realCursor}" outside "${realRoot}"`);
+    }
+  }
+}
+
 function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -272,8 +303,10 @@ function isProtectedRunDir(
 
 function safeRemoveDir(dirPath: string, rootPath: string): { deleted: boolean; error?: string } {
   const resolved = path.resolve(dirPath);
-  if (!isWithinRoot(resolved, rootPath) || isSymlinkOrReparse(resolved)) {
-    return { deleted: false, error: `VAC_TEMP_UNSAFE_PATH: "${resolved}"` };
+  try {
+    assertRealPathInsideRoot(resolved, rootPath);
+  } catch (err: any) {
+    return { deleted: false, error: err?.message || `VAC_TEMP_UNSAFE_PATH: "${resolved}"` };
   }
   const unreg = unregisterNestedGitWorktrees(resolved);
   if (!unreg.ok) {
@@ -311,12 +344,7 @@ function assertAuthorizedOwner(resolvedDir: string, options?: ReleaseVacTempOpti
 function resolveManagedDirAndAssertOwnership(dirPath: string, options?: ReleaseVacTempOptions): { root: string; resolved: string } {
   const root = resolveVacTempRoot(options?.root);
   const resolved = path.resolve(dirPath);
-  if (!isWithinRoot(resolved, root)) {
-    throw new Error(`VAC_TEMP_PATH_OUTSIDE_ROOT: "${resolved}" is not inside "${root}"`);
-  }
-  if (isSymlinkOrReparse(resolved)) {
-    throw new Error(`VAC_TEMP_SYMLINK_REJECTED: "${resolved}" is a symlink or reparse point`);
-  }
+  assertRealPathInsideRoot(resolved, root);
   const meta = readVacMeta(resolved);
   if (!meta) {
     throw new Error(`VAC_TEMP_UNMANAGED_DIR: "${resolved}" lacks valid ${META_FILE} ownership metadata`);
@@ -377,6 +405,12 @@ export function sweepVacTemp(options: SweepOptions = {}): SweepResult {
   for (const catDirent of categoryDirs) {
     if (!catDirent.isDirectory() || catDirent.isSymbolicLink()) continue;
     const catPath = path.join(root, catDirent.name);
+    try {
+      assertRealPathInsideRoot(catPath, root);
+    } catch {
+      skippedUnmanaged.push(path.resolve(catPath));
+      continue;
+    }
     let runDirents: fs.Dirent[] = [];
     try {
       runDirents = fs.readdirSync(catPath, { withFileTypes: true });
@@ -386,6 +420,12 @@ export function sweepVacTemp(options: SweepOptions = {}): SweepResult {
     for (const runDirent of runDirents) {
       if (!runDirent.isDirectory() || runDirent.isSymbolicLink()) continue;
       const runPath = path.resolve(path.join(catPath, runDirent.name));
+      try {
+        assertRealPathInsideRoot(runPath, root);
+      } catch {
+        skippedUnmanaged.push(runPath);
+        continue;
+      }
       const meta = readVacMeta(runPath);
       if (!meta) {
         skippedUnmanaged.push(runPath);
@@ -478,6 +518,9 @@ export function createVacTempDir(category: VacTempCategory, options: CreateVacTe
     typeof options.ownerPid === 'number' && Number.isInteger(options.ownerPid) && options.ownerPid > 0
       ? options.ownerPid
       : process.pid;
+  if (!isPidAlive(ownerPid)) {
+    throw new Error(`VAC_TEMP_DEAD_OWNER_PID: ownerPid ${ownerPid} is not alive`);
+  }
   const runId = options.runId ? sanitizeSegment(options.runId) : `${tsPart}-p${ownerPid}-${randPart}${labelPart}`;
   const ownerToken = crypto.randomBytes(12).toString('hex');
 
@@ -489,7 +532,11 @@ export function createVacTempDir(category: VacTempCategory, options: CreateVacTe
   }
 
   const catDir = path.join(root, safeCat);
+  if (fs.existsSync(catDir)) {
+    assertRealPathInsideRoot(catDir, root);
+  }
   fs.mkdirSync(catDir, { recursive: true });
+  assertRealPathInsideRoot(catDir, root);
   const dir = path.resolve(path.join(catDir, runId));
   try {
     // Non-recursive mkdir enforces uniqueness and rejects duplicate runId collisions
@@ -500,6 +547,7 @@ export function createVacTempDir(category: VacTempCategory, options: CreateVacTe
     }
     throw err;
   }
+  assertRealPathInsideRoot(dir, root);
 
   const meta: VacMeta = {
     managedBy: 'vac-temp',

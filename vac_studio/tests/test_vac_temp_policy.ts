@@ -52,13 +52,21 @@ async function main(): Promise<void> {
     const age25h = new Date(now - 25 * 60 * 60 * 1000);
     const age48h = new Date(now - 48 * 60 * 60 * 1000);
 
-    // 2. External CLI caller active-PID lease + missing --owner-pid rejection + cross-run release rejection
+    // 2. External CLI caller active-PID lease + missing/dead --owner-pid rejection + cross-run release rejection
     const missingPidAlloc = spawnSync(tsxBin, [cliPath, 'alloc', '--root', testRoot, '--category', 'audit', '--skip-sweep'], {
       encoding: 'utf-8',
       shell: process.platform === 'win32'
     });
     assert.notEqual(missingPidAlloc.status, 0, 'CLI alloc without --owner-pid must fail');
     assert.match(missingPidAlloc.stderr || '', /VAC_TEMP_CLI_MISSING_OWNER_PID/);
+
+    const deadPidAlloc = spawnSync(
+      tsxBin,
+      [cliPath, 'alloc', '--root', testRoot, '--category', 'audit', '--owner-pid', '999999', '--skip-sweep'],
+      { encoding: 'utf-8', shell: process.platform === 'win32' }
+    );
+    assert.notEqual(deadPidAlloc.status, 0, 'CLI alloc with dead --owner-pid must fail');
+    assert.match(deadPidAlloc.stderr || '', /VAC_TEMP_DEAD_OWNER_PID/);
 
     const extAllocOut = execFileSync(
       tsxBin,
@@ -102,7 +110,29 @@ async function main(): Promise<void> {
     assert.ok(fs.existsSync(photoFile), 'Unmanaged directory personal/pictures must NEVER be deleted by sweep');
     assert.ok(unmanagedSweep.skippedUnmanaged.includes(path.resolve(unmanagedDir)));
     assert.throws(() => releaseVacTempDir(unmanagedDir, { root: testRoot }), /VAC_TEMP_UNMANAGED_DIR/);
-    console.log('[PASS] 3. Unmanaged directory protection (personal/pictures preserved & release rejected)');
+
+    // 3b. Category junction / symlink escape rejection (realpath boundary)
+    if (process.platform === 'win32') {
+      const outsideTarget = path.join(sandboxHandle.dir, 'outside-target');
+      fs.mkdirSync(outsideTarget, { recursive: true });
+      const evilCat = path.join(testRoot, 'evilcat');
+      execFileSync('cmd', ['/c', 'mklink', '/J', evilCat, outsideTarget], { stdio: 'ignore' });
+      try {
+        const junctionAlloc = spawnSync(
+          tsxBin,
+          [cliPath, 'alloc', '--root', testRoot, '--category', 'evilcat', '--owner-pid', String(process.pid), '--skip-sweep'],
+          { encoding: 'utf-8', shell: true }
+        );
+        assert.notEqual(junctionAlloc.status, 0, 'Alloc through category junction must be rejected');
+        assert.match(junctionAlloc.stderr || '', /VAC_TEMP_(SYMLINK_REJECTED|REALPATH_ESCAPES_ROOT)/);
+        assert.deepEqual(fs.readdirSync(outsideTarget), [], 'Nothing may be written outside root via category junction');
+      } finally {
+        try {
+          fs.rmdirSync(evilCat);
+        } catch {}
+      }
+    }
+    console.log('[PASS] 3. Unmanaged directory protection + category junction escape rejected');
 
     // 4. Duplicate runId rejection
     const dupHandle = createVacTempDir('audit', { root: testRoot, runId: 'fixed-run-id', skipSweep: true });
@@ -220,7 +250,7 @@ async function main(): Promise<void> {
   assert.notEqual(harness.chrome.exitCode, null, 'Chrome child process must have exited after closeAsync()');
   assert.ok(!fs.existsSync(profileDir), `Chrome profile dir ${profileDir} must be completely deleted after closeAsync()`);
 
-  // Also verify legacy synchronous close() removes its profile dir cleanly
+  // Also verify legacy synchronous close() closes CDP, exits Chrome, and deletes its profile dir cleanly
   const syncHarness = new ChromeCdpHarness(9246);
   const syncProfileDir = syncHarness.getUserDataDir();
   try {
@@ -229,6 +259,14 @@ async function main(): Promise<void> {
   } finally {
     syncHarness.close();
   }
+  let syncCdpReachable = true;
+  try {
+    await fetch('http://127.0.0.1:9246/json/version');
+  } catch {
+    syncCdpReachable = false;
+  }
+  assert.equal(syncCdpReachable, false, 'CDP port 9246 must be unreachable after sync close()');
+  assert.notEqual(syncHarness.chrome.exitCode, null, 'Chrome child process must have exited after sync close()');
   assert.ok(!fs.existsSync(syncProfileDir), `Chrome profile dir ${syncProfileDir} must be deleted after sync close()`);
 
   const afterSysTemp = listCSystemVacTemp();
