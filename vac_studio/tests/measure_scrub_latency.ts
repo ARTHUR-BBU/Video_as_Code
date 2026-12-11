@@ -149,7 +149,7 @@ export async function runScrubLatencyBenchmark(): Promise<ScrubLatencySummary> {
     30000
   );
 
-  harness.close();
+  await harness.closeAsync();
   if (studio) {
     await studio.stop();
   }

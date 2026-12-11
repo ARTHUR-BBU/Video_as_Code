@@ -39,6 +39,16 @@ Agent 严禁在后台执行长阻塞任务而保持沉默：
 - 在 Remotion 或 HyperFrames 离屏渲染中，**严禁使用全屏动态 SVG `feTurbulence` 等重度 CPU 滤镜**（容易导致 Chromium 在 1080p/4K 渲染数十帧后陷入内存泄漏与线程死锁）。
 - 质感噪点统一采用 **CSS 亚像素轻量平铺噪点 (Subpixel Grain Canvas / Pre-baked Noise)**，确保 800+ 帧在数十秒内高效、稳定渲染出片。
 
+### 4. 渲染与动画性能铁律 (Motion Performance Guard — Absorbed from `ibelick/fixing-motion-performance`)
+
+> 溯源追踪：`skills/upstreams.lock.json`（`id: fixing-motion-performance`，`integration_mode: absorbed-rules`）。
+
+- **合成器优先 (`transform` / `opacity`)**：默认仅对 `transform` 和 `opacity` 做动画；禁止在大型表面上持续动画化布局属性（`width`/`height`/`top`/`left`/`grid`/`flex`）。
+- **禁止同帧读写交错 (No Layout Thrashing)**：批量前置所有 DOM 测量读取，再统一执行写入（或使用 FLIP 过渡），严禁在动画循环内反复读取布局属性。
+- **禁止轮询与失控循环**：严禁基于 `scrollTop`/`scrollY` 或 `scroll` 事件轮询驱动动画（优先 Scroll/View Timelines）；离屏元素必须通过 `IntersectionObserver` 暂停；严禁无终止条件的 `requestAnimationFrame` 循环。
+- **CSS 变量与重绘隔离**：严禁对驱动 `transform`/`opacity`/定位的 CSS 变量或继承型 CSS 变量做动画；重绘属性（阴影、边框、遮罩、滤镜）仅允许用于小尺寸隔离元素，避免对大容器做模糊/滤镜动画。
+- **外科手术式图层提升**：`will-change` 仅在动画期间临时、精准使用，禁止大面积常驻开启；禁止在同一节点混用多套各自测量或修改布局的动画系统。
+
 ---
 
 ## 二、 M.O.T.I.O.N. 导演六大宪章 (The 6 M.O.T.I.O.N. Pillars)
@@ -254,6 +264,8 @@ Agent 严禁在后台执行长阻塞任务而保持沉默：
 | **专属音效包与物理拟声 `[Requires .venv]`** | `earshot` (`0.4+`) | 需本地 `./earshot` + `.venv`：`earshot kit` / `forge` / `critique`；视觉声谱印样用 `skills/cinetic/scripts/audio/listen.py` |
 | **参考视频逆向与工程解构 `[Repo-Local]`** | `motion-video-deconstruct` | 将参考 MP4 逆向解构为 `motion_blueprint.json` 并编译为 Remotion TSX（桥梁：`vac_studio/server/ast_engine/ir_bridge.ts`） |
 | **高品味 Web/App 界面设计 `[Repo-Local]`** | `taste-skill` (`v2.1`) | 调度 `skills/taste-skill/scripts/draw.mjs` / `inspect.mjs` / `lint.mjs` / `assets.mjs` |
+| **参考源味觉提取画布 `[Repo-Local]`** | `extract-taste` (`ibelick/skills`) | 运行 `skills/extract-taste/measure.mjs` 提取色板、字体、圆角阴影与 hover 动效，生成实时可编辑 `taste/<slug>/index.html` |
+| **软件实拍镜头与硬件框 `[Repo-Local]`** | `filming-software` + `photographing-software` + `device-frames` | 设备几何规范 -> CDP 2× 真实视口截屏 -> Three.js 3D 景深实拍图或硬切镜头序列 MP4 |
 | **纯平面矢量轻动效与无缝循环 `[Repo-Local]`** | `motion2code` | 运行 `skills/motion2code/scripts/study_video.py` / `frame_diff.py` / `check_anim.py` / `render_anim.py` |
 | **真实录音配乐规范 `[Spec-Only / External]`** | `real-sound` | 仅含工作流规范（混音脚本需外部提供，无源码时降级回 `earshot` 或 `ffmpeg`） |
 | **全局扩展技能 `[Global Agent Skills]`** | `hyperframes` / `web-sims` / `motion-doctrine` / `cut-the-curve` | 由宿主 Agent 环境提供（非本仓库内嵌文件）；Three.js `renderAt(t)` 遵循 `references/cinema-physics-and-qa-playbook.md` |

@@ -8,10 +8,9 @@
  */
 
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { spawn, spawnSync, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
+import { createVacTempDir, VacTempDirHandle } from '../src/utils/vacTemp.js';
 
 function resolveChromeBinary(): string {
   if (process.env.CHROME_PATH) {
@@ -39,18 +38,18 @@ export class ChromeCdpHarness {
   private windowId: number | null = null;
   private msgId = 1;
   private spawnError: Error | null = null;
-  private userDataDir: string;
+  private tempHandle: VacTempDirHandle;
 
   constructor(cdpPort = 9225, options: ChromeCdpOptions = {}) {
     this.cdpPort = cdpPort;
     const chromePath = resolveChromeBinary();
-    this.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vac-cdp-'));
+    this.tempHandle = createVacTempDir('cdp', { label: 'chrome' });
     const useSoftwareGl =
       options.softwareGl ??
       (process.platform !== 'win32' || process.env.CI === 'true' || process.env.VAC_CHROME_SOFTWARE_GL === '1');
     const args = [
       '--headless=new',
-      `--user-data-dir=${this.userDataDir}`,
+      `--user-data-dir=${this.tempHandle.dir}`,
       `--remote-debugging-port=${cdpPort}`,
       '--no-proxy-server',
       '--proxy-server=direct://',
@@ -69,9 +68,7 @@ export class ChromeCdpHarness {
       ...(options.enableBackgroundThrottling ? [] : ['--mute-audio']),
       '--enable-features=AudioContextKeepAlive',
       '--autoplay-policy=no-user-gesture-required',
-      ...(useSoftwareGl
-        ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
-        : []),
+      ...(useSoftwareGl ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage'] : []),
       useSoftwareGl ? '--window-size=1280,720' : '--window-size=1920,1080',
       'about:blank'
     ];
@@ -79,6 +76,10 @@ export class ChromeCdpHarness {
     this.chrome.on('error', (err) => {
       this.spawnError = err;
     });
+  }
+
+  public getUserDataDir(): string {
+    return this.tempHandle.dir;
   }
 
   async connect(timeoutMs = 15000): Promise<void> {
@@ -205,7 +206,7 @@ export class ChromeCdpHarness {
     throw new Error(`TIMEOUT waiting for browser condition: ${expression}`);
   }
 
-  async closeAsync(): Promise<void> {
+  public async closeAsync(): Promise<void> {
     try {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         await this.send('Browser.close', {}, 2000).catch(() => {});
@@ -217,11 +218,11 @@ export class ChromeCdpHarness {
         new Promise<void>((resolve) => {
           this.chrome.once('exit', () => resolve());
         }),
-        new Promise<void>((resolve) => setTimeout(resolve, 1500))
+        new Promise<void>((resolve) => setTimeout(resolve, 2000))
       ]);
     }
 
-    const deadline = performance.now() + 800;
+    const deadline = performance.now() + 1000;
     while (performance.now() < deadline) {
       try {
         await fetch(`http://127.0.0.1:${this.cdpPort}/json/version`);
@@ -232,6 +233,15 @@ export class ChromeCdpHarness {
     }
 
     this.close();
+
+    for (let i = 0; i < 5; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
   }
 
   close() {
@@ -249,15 +259,28 @@ export class ChromeCdpHarness {
           this.chrome.kill();
         }
       }
-      try {
-        fs.rmSync(this.userDataDir, { recursive: true, force: true });
-      } catch {
-        setTimeout(() => {
-          try {
-            fs.rmSync(this.userDataDir, { recursive: true, force: true });
-          } catch {}
-        }, 300);
+      if (process.platform === 'win32' && this.tempHandle.runId) {
+        const needle = this.tempHandle.runId.replace(/'/g, "''");
+        spawnSync(
+          'powershell',
+          [
+            '-NoProfile',
+            '-Command',
+            `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${needle}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+          ],
+          { stdio: 'ignore', timeout: 5000 }
+        );
       }
     } catch {}
+    for (let i = 0; i < 8; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        if (i < 7) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
+        }
+      }
+    }
   }
 }

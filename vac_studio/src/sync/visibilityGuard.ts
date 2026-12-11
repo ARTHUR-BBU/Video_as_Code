@@ -237,7 +237,22 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           new Promise<void>((resolve) => setTimeout(resolve, 50))
         ]);
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, 4));
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame((rafTs) => {
+          const targetMs = Math.max(rafTs, performance.now()) + 8.0;
+          const ch = new MessageChannel();
+          ch.port1.onmessage = () => {
+            if (performance.now() >= targetMs) {
+              ch.port1.close();
+              ch.port2.close();
+              resolve();
+            } else {
+              ch.port2.postMessage(null);
+            }
+          };
+          ch.port2.postMessage(null);
+        });
+      });
       if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;

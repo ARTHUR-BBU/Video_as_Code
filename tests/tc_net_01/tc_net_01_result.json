@@ -1,10 +1,10 @@
 {
   "testCaseId": "TC-NET-01",
-  "timestamp": "2026-12-11T02:46:25.722Z",
+  "timestamp": "2026-12-11T05:35:50.696Z",
   "environment": {
     "nodeVersion": "v22.22.2",
     "os": "win32 x64",
-    "pid": 17144
+    "pid": 18404
   },
   "scenarios": {
     "scenario1_baseline_9720": {
@@ -17,7 +17,7 @@
       "status": "PASSED",
       "simulatedConflictPort": 9720,
       "fallbackPort": 9721,
-      "detectionLatencyMs": 4,
+      "detectionLatencyMs": 8,
       "errorLogs": [
         "[VAC-PORT] Port 9720 is occupied, falling back to 9721..."
       ],
@@ -27,19 +27,19 @@
       "status": "PASSED",
       "probedRange": "9720..9740",
       "discoveredPort": 9721,
-      "discoveryElapsedMs": 32,
+      "discoveryElapsedMs": 54,
       "batchSize": 5,
       "withinBudget150ms": true
     },
     "scenario4_websocket_rpc_handshake": {
       "status": "PASSED",
       "wsEndpoint": "ws://127.0.0.1:9721/rpc",
-      "connectMs": 7,
+      "connectMs": 14,
       "pingRttMs": 1,
-      "totalElapsedMs": 11,
+      "totalElapsedMs": 20,
       "handshakeResult": {
         "status": "ESTABLISHED",
-        "clientId": "client_1796957185945_6jebi",
+        "clientId": "client_1796967350967_sf4ws",
         "serverVersion": "1.0.0",
         "capabilities": [
           "ast-sync",

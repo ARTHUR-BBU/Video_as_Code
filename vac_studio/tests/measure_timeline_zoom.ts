@@ -93,7 +93,7 @@ export async function runTimelineZoomBenchmark(): Promise<TimelineZoomSummary> {
     25000
   );
 
-  harness.close();
+  await harness.closeAsync();
   if (studio) {
     await studio.stop();
   }

@@ -96,7 +96,7 @@ export async function runHyperFramesSeekTest(): Promise<HyperFramesSeekReport> {
     );
   }
 
-  harness.close();
+  await harness.closeAsync();
   if (studio) {
     await studio.stop();
   }

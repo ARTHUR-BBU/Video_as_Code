@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-AST-02",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §3.3.2 & §8.3)",
-  "evaluatedAt": "2026-12-11T02:45:27.202Z",
+  "evaluatedAt": "2026-12-11T05:35:30.504Z",
   "workload": {
     "targetFile": "fixtures/ast_sample_act1.tsx",
     "unmanagedSymbol": "useComplexPhysics",
