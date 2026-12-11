@@ -68,7 +68,7 @@ export class ChromeCdpHarness {
       ...(options.enableBackgroundThrottling ? [] : ['--mute-audio']),
       '--enable-features=AudioContextKeepAlive',
       '--autoplay-policy=no-user-gesture-required',
-      ...(useSoftwareGl ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage'] : []),
+      ...(useSoftwareGl ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage'] : ['--disable-direct-composition']),
       useSoftwareGl ? '--window-size=1280,720' : '--window-size=1920,1080',
       'about:blank'
     ];

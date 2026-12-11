@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-SYNC-02",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.3 & §8.2 Use Case 4)",
-  "evaluatedAt": "2026-12-11T05:36:29.408Z",
+  "evaluatedAt": "2026-12-11T08:21:48.573Z",
   "readbackChannel": "CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY",
   "targetFrame": 450,
   "expectedTimeS": 7.5,

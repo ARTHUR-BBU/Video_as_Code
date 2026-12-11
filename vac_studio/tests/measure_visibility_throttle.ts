@@ -62,6 +62,8 @@ export interface VisibilityThrottleSummary {
   };
   verdict: 'PASSED' | 'FAILED';
   failureReason?: string;
+  /** Non-gating forensic trace of the full 60-sample recovery window (every run, pass or fail). */
+  diagnostics?: Record<string, unknown>;
 }
 
 const FREEZE_TARGET_FRAME = 300;
@@ -327,6 +329,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
   let postRecoverySampleCount = 0;
   let hasPhysicalVariance = false;
   let failureReason: string | undefined;
+  let recoveryDiag: Record<string, unknown> | undefined;
 
   let studio: StudioInstance | null = null;
   let harness: ChromeCdpHarness | null = null;
@@ -408,7 +411,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
         await harness.waitForCondition(
           `Math.round(Number(window.__VAC_GET_MASTER_CLOCK_TIME_S__()) * 60) >= ${triggerFrame}`,
           5000,
-          2
+          12
         );
 
         await harness.setWindowState('minimized');
@@ -527,6 +530,21 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
             let firstMediaTimeS = -1;
             const v = document.getElementById('vac-ref-video');
             let lastMt = -1;
+            const diag = { longTasks: [], rafGaps: [], mediaTimesMs: [], expectedMs: [], rates: [], droppedFrames: -1, totalFrames: -1 };
+            const q0 = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+            let diagDone = false;
+            try {
+              new PerformanceObserver((l) => {
+                for (const e of l.getEntries()) diag.longTasks.push({ at: +e.startTime.toFixed(1), dur: +e.duration.toFixed(1) });
+              }).observe({ entryTypes: ['longtask'] });
+            } catch (e) {}
+            let lastRafTs = performance.now();
+            const rafLoop = (ts) => {
+              diag.rafGaps.push(+(ts - lastRafTs).toFixed(1));
+              lastRafTs = ts;
+              if (!diagDone) requestAnimationFrame(rafLoop);
+            };
+            requestAnimationFrame(rafLoop);
             function onPresented(_now, meta) {
               if (meta.mediaTime === lastMt && lastMt >= 0) {
                 v.requestVideoFrameCallback(onPresented);
@@ -538,13 +556,23 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
               const audioSample = window.__VAC_GET_AUDIO_CLOCK_AT_DISPLAY_MS__(meta.expectedDisplayTime);
               const audioMs = Number(audioSample.timeS) * 1000;
               sources.push(audioSample.source);
+              diag.mediaTimesMs.push(+videoMs.toFixed(3));
+              diag.expectedMs.push(+meta.expectedDisplayTime.toFixed(2));
+              diag.rates.push(v.playbackRate);
               errorsMs.push(Math.abs(videoMs - audioMs));
               if (errorsMs.length >= 60) {
+                diagDone = true;
+                const q1 = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+                if (q0 && q1) {
+                  diag.droppedFrames = q1.droppedVideoFrames - q0.droppedVideoFrames;
+                  diag.totalFrames = q1.totalVideoFrames - q0.totalVideoFrames;
+                }
                 resolve({
                   visibleEvents: window.__TEST_VIS_PROBE__.visibleEvents,
                   errorsMs,
                   sources,
-                  firstMediaTimeS
+                  firstMediaTimeS,
+                  diag
                 });
               } else {
                 v.requestVideoFrameCallback(onPresented);
@@ -558,7 +586,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
 
       // Resume via REAL UI Play button
       await clickElementCenter(harness, '[data-testid="vac-transport-play"]');
-      const postData = await harness.evaluate<{ visibleEvents: number; errorsMs: number[]; sources: string[]; firstMediaTimeS: number }>(
+      const postData = await harness.evaluate<{ visibleEvents: number; errorsMs: number[]; sources: string[]; firstMediaTimeS: number; diag?: Record<string, unknown> }>(
         `window.__TEST_RVFC_PROMISE__`,
         true,
         12000
@@ -575,6 +603,7 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       firstSampledMediaTimeS =
         typeof postData.firstMediaTimeS === 'number' ? +postData.firstMediaTimeS.toFixed(4) : -1;
 
+      recoveryDiag = { errorsMs: errors, ...(postData.diag ?? {}) };
       const traceRes = validateRecoveryTrace(errors);
       recoveryFrames = traceRes.recoveryFrames;
       postRecoveryMaxAbsErrorMs = traceRes.postRecoveryMaxAbsErrorMs;
@@ -662,7 +691,8 @@ export async function runVisibilityThrottleBenchmark(): Promise<VisibilityThrott
       hasPhysicalVariance
     },
     verdict: passed ? 'PASSED' : 'FAILED',
-    failureReason
+    failureReason,
+    diagnostics: recoveryDiag
   };
 
   const outDirs = [
