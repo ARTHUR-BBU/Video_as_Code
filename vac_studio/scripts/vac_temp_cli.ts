@@ -31,7 +31,10 @@ function main(): void {
       const label = getArg('--label');
       const runId = getArg('--run-id');
       const ownerPidRaw = getArg('--owner-pid');
-      const ownerPid = ownerPidRaw ? Number(ownerPidRaw) : process.ppid > 0 ? process.ppid : process.pid;
+      const ownerPid = ownerPidRaw ? Number(ownerPidRaw) : NaN;
+      if (!Number.isInteger(ownerPid) || ownerPid <= 0) {
+        throw new Error('VAC_TEMP_CLI_MISSING_OWNER_PID: alloc requires explicit --owner-pid <liveCallerPid>');
+      }
       const skipSweep = process.argv.includes('--skip-sweep');
       const handle = createVacTempDir(category, { root: rootArg, label, runId, ownerPid, skipSweep });
       console.log(

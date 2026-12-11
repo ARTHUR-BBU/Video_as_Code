@@ -12,7 +12,7 @@
   - `runId`：`<ISO时间戳>-p<ownerPid>-<6位随机hex>[-<label>]`（显式指定重复 `runId` 时必须报 `VAC_TEMP_DUPLICATE_RUN_ID` 拒绝，绝不复用或破坏已有目录）。
   - 每个由 VAC 分配的目录内写入两份元数据：
     1. `.vac-meta.json`（`managedBy: "vac-temp"`、`ownerToken`、`runId`、`category`、`createdAt`）：**归属校验依据**。任何无此元数据的目录（如用户自有目录 `personal/pictures`）一律视为未托管目录，`sweep` 与 `release` 绝对跳过/拒绝。
-    2. `.vac-in-use.json`（`pid`、`ownerToken`、`startedAt`、`category`、`runId`）：**活跃租约标记**。外置调用方必须通过 `--owner-pid`（CLI 默认绑定长生命周期父进程 `process.ppid`）持有整个运行周期的活动标记。
+    2. `.vac-in-use.json`（`pid`、`ownerToken`、`startedAt`、`category`、`runId`）：**活跃租约标记**。外置调用方必须显式传入长生命周期调用方 `--owner-pid <pid>`（禁止省略或依赖 `tsx.cmd` 等短命包装进程 `ppid`）。
 
 ## 2. 公共入口（所有脚本与 Agent 共用）
 - **TypeScript / Node.js 模块**：[`vacTemp.ts`](vac_studio/src/utils/vacTemp.ts)
@@ -22,7 +22,7 @@
   - `markVacTempDirCompleted(dirPath, options?)`
   - `releaseVacTempDir(dirPath, options?)`
 - **跨工具 CLI 入口**（供 Codex CLI、PowerShell、Python 外置审计脚本调用）：[`vac_temp_cli.ts`](vac_studio/scripts/vac_temp_cli.ts)
-  - `npx tsx vac_studio/scripts/vac_temp_cli.ts alloc --category audit --label m13 [--owner-pid <pid>]`（输出含 `dir` 与 `ownerToken` 的 JSON）
+  - `npx tsx vac_studio/scripts/vac_temp_cli.ts alloc --category audit --label m13 --owner-pid <liveCallerPid>`（必须显式传入 `--owner-pid`，否则报错退出 1；输出含 `dir` 与 `ownerToken` 的 JSON）
   - `npx tsx vac_studio/scripts/vac_temp_cli.ts complete --dir <dir> --token <ownerToken>`（审计保留但不删除时摘除 `.vac-in-use.json`）
   - `npx tsx vac_studio/scripts/vac_temp_cli.ts release --dir <dir> --token <ownerToken>`（先自动注销目录内嵌套的 Git worktree，再彻底删除目录）
   - `npx tsx vac_studio/scripts/vac_temp_cli.ts sweep`
@@ -33,7 +33,7 @@
 - **用完即删与跨进程防误删**：
   - 正常结束或捕获异常退出时，必须在 `try/finally` 中调用 `cleanup()`（或 CLI `release --dir <dir> --token <ownerToken>`）。
   - 若目标目录仍持有存活 PID 的 `.vac-in-use.json`，且调用方未提供匹配的 `ownerToken`，`release` / `complete` 必须报错退出并保留目录，绝不允许跨运行误删。
-- **Git worktree 完整回收**：`release` 与 `sweep` 在删除目录前会自动检测并执行 `git worktree remove --force` + `git worktree prune` 注销嵌套的 Git worktree，防止仓库内留下悬空 worktree 注册。
+- **Git worktree 完整回收**：`release` 与 `sweep` 在删除目录前会自动检测并执行 `git worktree remove --force`；若 Git 注销失败（例如 worktree 被锁定），必须立即中止删除并返回非零错误，保留目录与活动标记。
 - **浏览器关闭**：`ChromeCdpHarness` 必须调用 `await harness.closeAsync()`（发送 CDP `Browser.close` 并等待进程与调试端口退出后再清理 `D:\VacTemp\cdp\` 配置目录），避免浏览器锁文件残留。
 - **活动与 30 分钟保护 / 24h TTL / 3 份审计 / 5 GB 上限**：
   - 存活 PID 或修改时间 `< 30 分钟` 的目录一律跳过；

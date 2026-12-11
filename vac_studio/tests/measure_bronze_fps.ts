@@ -109,7 +109,7 @@ export async function runBronzeFpsBenchmark(): Promise<BronzeTelemetrySummary> {
     `window.__VAC_GET_REMOTION_RECORDS__()`
   );
 
-  harness.close();
+  await harness.closeAsync();
   if (studio) {
     await studio.stop();
   }

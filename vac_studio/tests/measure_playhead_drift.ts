@@ -101,7 +101,7 @@ export async function runPlayheadDriftBenchmark(): Promise<PlayheadDriftSummary>
     30000
   );
 
-  harness.close();
+  await harness.closeAsync();
   if (studio) {
     await studio.stop();
   }

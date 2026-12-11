@@ -191,37 +191,50 @@ function readInUseMarker(dirPath: string): InUseMarker | null {
   return null;
 }
 
-function unregisterGitWorktreeAt(candidateDir: string): void {
+function unregisterGitWorktreeAt(candidateDir: string): { ok: boolean; error?: string } {
   const gitFile = path.join(candidateDir, '.git');
+  if (!fs.existsSync(gitFile)) {
+    return { ok: true };
+  }
   try {
     const st = fs.lstatSync(gitFile);
-    if (!st.isFile()) return;
+    if (!st.isFile()) return { ok: true };
     const content = fs.readFileSync(gitFile, 'utf-8');
     const match = content.match(/^gitdir:\s*(.+)$/m);
-    if (!match) return;
+    if (!match) return { ok: true };
     const gitdirPath = path.resolve(candidateDir, match[1].trim());
     // Typical worktree gitdir is <commonGitDir>/worktrees/<name>
     const commonGitDir = path.resolve(gitdirPath, '..', '..');
-    spawnSync('git', ['--git-dir', commonGitDir, 'worktree', 'remove', '--force', candidateDir], {
-      stdio: 'ignore',
+    const rm = spawnSync('git', ['--git-dir', commonGitDir, 'worktree', 'remove', '--force', candidateDir], {
+      encoding: 'utf-8',
       timeout: 10000
     });
+    if (rm.error || rm.status !== 0) {
+      const detail = (rm.stderr || rm.error?.message || `exit ${rm.status}`).trim();
+      return { ok: false, error: `VAC_TEMP_GIT_WORKTREE_REMOVE_FAILED: ${detail}` };
+    }
     spawnSync('git', ['--git-dir', commonGitDir, 'worktree', 'prune'], {
       stdio: 'ignore',
       timeout: 5000
     });
-  } catch {}
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: `VAC_TEMP_GIT_WORKTREE_REMOVE_FAILED: ${err?.message || String(err)}` };
+  }
 }
 
-function unregisterNestedGitWorktrees(dirPath: string): void {
-  unregisterGitWorktreeAt(dirPath);
+function unregisterNestedGitWorktrees(dirPath: string): { ok: boolean; error?: string } {
+  const selfRes = unregisterGitWorktreeAt(dirPath);
+  if (!selfRes.ok) return selfRes;
   try {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name === '.git') continue;
-      unregisterGitWorktreeAt(path.join(dirPath, entry.name));
+      const subRes = unregisterGitWorktreeAt(path.join(dirPath, entry.name));
+      if (!subRes.ok) return subRes;
     }
   } catch {}
+  return { ok: true };
 }
 
 function isProtectedRunDir(
@@ -257,22 +270,28 @@ function isProtectedRunDir(
   return { protected: false, mtimeMs, hasMarker: Boolean(marker) };
 }
 
-function safeRemoveDir(dirPath: string, rootPath: string): boolean {
+function safeRemoveDir(dirPath: string, rootPath: string): { deleted: boolean; error?: string } {
   const resolved = path.resolve(dirPath);
   if (!isWithinRoot(resolved, rootPath) || isSymlinkOrReparse(resolved)) {
-    return false;
+    return { deleted: false, error: `VAC_TEMP_UNSAFE_PATH: "${resolved}"` };
   }
-  unregisterNestedGitWorktrees(resolved);
+  const unreg = unregisterNestedGitWorktrees(resolved);
+  if (!unreg.ok) {
+    return { deleted: false, error: unreg.error };
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       fs.rmSync(resolved, { recursive: true, force: true });
-      if (!fs.existsSync(resolved)) return true;
+      if (!fs.existsSync(resolved)) return { deleted: true };
     } catch {}
     if (attempt < 2) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
-  return !fs.existsSync(resolved);
+  return {
+    deleted: !fs.existsSync(resolved),
+    error: fs.existsSync(resolved) ? `VAC_TEMP_REMOVE_FAILED: "${resolved}" still exists` : undefined
+  };
 }
 
 function assertAuthorizedOwner(resolvedDir: string, options?: ReleaseVacTempOptions): void {
@@ -317,10 +336,11 @@ export function markVacTempDirCompleted(dirPath: string, options?: ReleaseVacTem
 export function releaseVacTempDir(dirPath: string, options?: ReleaseVacTempOptions | string): boolean {
   const normalized: ReleaseVacTempOptions = typeof options === 'string' ? { root: options } : (options ?? {});
   const { root, resolved } = resolveManagedDirAndAssertOwnership(dirPath, normalized);
-  try {
-    fs.rmSync(path.join(resolved, IN_USE_MARKER_FILE), { force: true });
-  } catch {}
-  return safeRemoveDir(resolved, root);
+  const res = safeRemoveDir(resolved, root);
+  if (!res.deleted) {
+    throw new Error(res.error || `VAC_TEMP_RELEASE_INCOMPLETE: "${resolved}" still exists`);
+  }
+  return true;
 }
 
 export function sweepVacTemp(options: SweepOptions = {}): SweepResult {
@@ -388,7 +408,8 @@ export function sweepVacTemp(options: SweepOptions = {}): SweepResult {
   }
 
   const removeEntry = (entry: RunEntry): boolean => {
-    if (safeRemoveDir(entry.dir, root)) {
+    const res = safeRemoveDir(entry.dir, root);
+    if (res.deleted) {
       deletedDirs.push(entry.dir);
       deletedBytes += entry.sizeBytes;
       return true;
@@ -513,8 +534,8 @@ export function createVacTempDir(category: VacTempCategory, options: CreateVacTe
     },
     cleanup: () => {
       if (cleaned) return;
-      cleaned = true;
       releaseVacTempDir(dir, { root, ownerToken });
+      cleaned = true;
     }
   };
 }

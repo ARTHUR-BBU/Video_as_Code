@@ -52,7 +52,14 @@ async function main(): Promise<void> {
     const age25h = new Date(now - 25 * 60 * 60 * 1000);
     const age48h = new Date(now - 48 * 60 * 60 * 1000);
 
-    // 2. External CLI caller active-PID lease + cross-run release rejection
+    // 2. External CLI caller active-PID lease + missing --owner-pid rejection + cross-run release rejection
+    const missingPidAlloc = spawnSync(tsxBin, [cliPath, 'alloc', '--root', testRoot, '--category', 'audit', '--skip-sweep'], {
+      encoding: 'utf-8',
+      shell: process.platform === 'win32'
+    });
+    assert.notEqual(missingPidAlloc.status, 0, 'CLI alloc without --owner-pid must fail');
+    assert.match(missingPidAlloc.stderr || '', /VAC_TEMP_CLI_MISSING_OWNER_PID/);
+
     const extAllocOut = execFileSync(
       tsxBin,
       [cliPath, 'alloc', '--root', testRoot, '--category', 'audit', '--label', 'ext-caller', '--owner-pid', String(process.pid), '--skip-sweep'],
@@ -129,15 +136,30 @@ async function main(): Promise<void> {
     const wtPath = path.join(wtAuditAlloc.dir, 'wt');
     execFileSync('git', ['-C', repoDir, 'worktree', 'add', '--detach', wtPath, 'HEAD'], { stdio: 'ignore' });
     assert.ok(fs.existsSync(path.join(wtPath, '.git')));
+
+    // Locked worktree must fail release and preserve checkout + registration
+    execFileSync('git', ['-C', repoDir, 'worktree', 'lock', wtPath], { stdio: 'ignore' });
+    const lockedRelease = spawnSync(
+      tsxBin,
+      [cliPath, 'release', '--root', testRoot, '--dir', wtAuditAlloc.dir, '--token', wtAuditAlloc.ownerToken],
+      { encoding: 'utf-8', shell: process.platform === 'win32' }
+    );
+    assert.notEqual(lockedRelease.status, 0, 'Release of locked Git worktree must fail');
+    assert.ok(fs.existsSync(wtPath), 'Checkout must remain when Git worktree unregistration fails');
+    const wtListLocked = execFileSync('git', ['-C', repoDir, 'worktree', 'list', '--porcelain'], { encoding: 'utf-8' });
+    assert.ok(wtListLocked.includes('wt-test'), 'Git worktree registration must remain when locked');
+
+    // Unlock and release cleanly
+    execFileSync('git', ['-C', repoDir, 'worktree', 'unlock', wtPath], { stdio: 'ignore' });
     execFileSync(
       tsxBin,
       [cliPath, 'release', '--root', testRoot, '--dir', wtAuditAlloc.dir, '--token', wtAuditAlloc.ownerToken],
       { encoding: 'utf-8', shell: process.platform === 'win32' }
     );
-    assert.ok(!fs.existsSync(wtAuditAlloc.dir), 'Audit dir containing git worktree must be deleted');
+    assert.ok(!fs.existsSync(wtAuditAlloc.dir), 'Audit dir containing unlocked git worktree must be deleted');
     const wtList = execFileSync('git', ['-C', repoDir, 'worktree', 'list', '--porcelain'], { encoding: 'utf-8' });
     assert.ok(!wtList.includes(wtPath.replace(/\\/g, '/')) && !wtList.includes('wt-test'), 'Git worktree registration must be removed');
-    console.log('[PASS] 5. Nested Git worktree unregistered cleanly before directory deletion');
+    console.log('[PASS] 5. Locked Git worktree aborts deletion; unlocked worktree unregisters & deletes cleanly');
 
     // 6. Dead-PID >24h reclamation + max 3 completed audits + quota cap warning
     const deadHandle = createVacTempDir('cdp', { root: testRoot, runId: 'dead-run', skipSweep: true });
@@ -175,7 +197,7 @@ async function main(): Promise<void> {
     sandboxHandle.cleanup();
   }
 
-  // 7. Live ChromeCdpHarness E2E: D:\VacTemp\cdp\ active -> closeAsync() -> port unreachable, 0 files left, 0 new C:\Temp vac-*
+  // 7. Live ChromeCdpHarness E2E (closeAsync + legacy sync close): port unreachable, 0 files left, 0 new C:\Temp vac-*
   const beforeSysTemp = listCSystemVacTemp();
   const harness = new ChromeCdpHarness(9245);
   const profileDir = harness.getUserDataDir();
@@ -188,7 +210,6 @@ async function main(): Promise<void> {
     await harness.closeAsync();
   }
 
-  // Assert CDP endpoint closed, Chrome exited, profile dir completely removed, and 0 new C:\Temp entries
   let cdpReachable = true;
   try {
     await fetch('http://127.0.0.1:9245/json/version');
@@ -199,9 +220,20 @@ async function main(): Promise<void> {
   assert.notEqual(harness.chrome.exitCode, null, 'Chrome child process must have exited after closeAsync()');
   assert.ok(!fs.existsSync(profileDir), `Chrome profile dir ${profileDir} must be completely deleted after closeAsync()`);
 
+  // Also verify legacy synchronous close() removes its profile dir cleanly
+  const syncHarness = new ChromeCdpHarness(9246);
+  const syncProfileDir = syncHarness.getUserDataDir();
+  try {
+    await syncHarness.connect(15000);
+    await syncHarness.navigate('about:blank');
+  } finally {
+    syncHarness.close();
+  }
+  assert.ok(!fs.existsSync(syncProfileDir), `Chrome profile dir ${syncProfileDir} must be deleted after sync close()`);
+
   const afterSysTemp = listCSystemVacTemp();
   assert.deepEqual(afterSysTemp, beforeSysTemp, 'C:\\Users\\LENOVO\\AppData\\Local\\Temp must not gain any vac-* dir');
-  console.log('[PASS] 7. Live ChromeCdpHarness: CDP closed, Chrome exited, profile 100% deleted, 0 new C:\\Temp vac-*');
+  console.log('[PASS] 7. Live ChromeCdpHarness (closeAsync + sync close): CDP closed, Chrome exited, profile 100% deleted, 0 new C:\\Temp vac-*');
 }
 
 main().catch((err) => {

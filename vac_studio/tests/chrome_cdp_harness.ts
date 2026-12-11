@@ -202,8 +202,15 @@ export class ChromeCdpHarness {
         }
       }
     } catch {}
-    try {
-      this.tempHandle.cleanup();
-    } catch {}
+    for (let i = 0; i < 5; i++) {
+      try {
+        this.tempHandle.cleanup();
+        break;
+      } catch {
+        if (i < 4) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120);
+        }
+      }
+    }
   }
 }
