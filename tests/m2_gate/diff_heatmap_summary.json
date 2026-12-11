@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-DIFF-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.4 & §8.4)",
-  "evaluatedAt": "2026-12-11T01:13:04.480Z",
+  "evaluatedAt": "2026-12-11T02:02:45.124Z",
   "workload": {
     "width": 1920,
     "height": 1080,
@@ -11,7 +11,7 @@
     "expectedMeanDiff": 0.445602
   },
   "metrics": {
-    "computeTimeMs": 6.716,
+    "computeTimeMs": 10.762,
     "withinOneFrameBudget": true,
     "reportedMeanDiff": 0.445602,
     "meanDiffError": 0,

@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 
 function resolveChromeBinary(): string {
@@ -71,13 +71,7 @@ export class ChromeCdpHarness {
       '--autoplay-policy=no-user-gesture-required',
       ...(useSoftwareGl
         ? ['--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage']
-        : [
-            '--enable-gpu-rasterization',
-            '--disable-accelerated-video-decode',
-            '--ignore-gpu-blocklist',
-            '--use-gl=angle',
-            ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])
-          ]),
+        : []),
       useSoftwareGl ? '--window-size=1280,720' : '--window-size=1920,1080',
       'about:blank'
     ];
@@ -215,15 +209,19 @@ export class ChromeCdpHarness {
     try {
       this.ws?.close();
       if (process.platform === 'win32' && this.chrome.pid) {
-        spawn('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F']);
+        spawnSync('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
       } else {
         this.chrome.kill();
       }
-      setTimeout(() => {
-        try {
-          fs.rmSync(this.userDataDir, { recursive: true, force: true });
-        } catch {}
-      }, 300);
+      try {
+        fs.rmSync(this.userDataDir, { recursive: true, force: true });
+      } catch {
+        setTimeout(() => {
+          try {
+            fs.rmSync(this.userDataDir, { recursive: true, force: true });
+          } catch {}
+        }, 300);
+      }
     } catch {}
   }
 }

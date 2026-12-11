@@ -154,14 +154,15 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const tVideoS = metadata.mediaTime;
       const errorS = tVideoS - tAudioS;
 
-      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock (Kp=6.0, Ki=0.8, 5ms deadband)
+      // Canonical TC-SYNC-01 PI-servo tracks independent AudioContext Master Clock
+      // Hysteresis: engage above 5ms, hold gentle rate until within 2ms to avoid VSync knife-edge flips
       if (Math.abs(errorS) > 0.005) {
         integralErrorS = Math.max(-0.02, Math.min(0.02, integralErrorS + errorS * (1 / fps)));
-        const targetRate = Math.max(0.95, Math.min(1.05, 1.0 - 6.0 * errorS - 0.8 * integralErrorS));
+        const targetRate = Math.max(0.97, Math.min(1.03, 1.0 - 3.5 * errorS - 0.5 * integralErrorS));
         if (Math.abs(targetRate - video.playbackRate) > 0.005) {
           video.playbackRate = targetRate;
         }
-      } else if (video.playbackRate !== 1.0) {
+      } else if (Math.abs(errorS) < 0.002 && video.playbackRate !== 1.0) {
         video.playbackRate = 1.0;
       }
 
@@ -202,7 +203,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
 
   const alignAndStartBothStreams = async (targetFrame: number): Promise<void> => {
     const fps = clock.getFps();
-    const targetTimeS = targetFrame / fps;
+    const exactSeekTimeS = (targetFrame + 0.05) / fps;
     samplingSuspended = false;
     frozenFrame = targetFrame;
     integralErrorS = 0;
@@ -215,7 +216,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     if (video && video.src) {
       (video as any).preservesPitch = false;
       video.playbackRate = 1.0;
-      if (Math.abs(video.currentTime - targetTimeS) > 0.001) {
+      if (Math.abs(video.currentTime - exactSeekTimeS) > 0.001) {
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);
@@ -223,19 +224,20 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           };
           const timer = setTimeout(done, 1000);
           video.addEventListener('seeked', done, { once: true });
-          video.currentTime = targetTimeS;
+          video.currentTime = exactSeekTimeS;
         });
       }
       drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
-      // Commit React UI state (setIsPlaying(true)) and yield 1 rAF BEFORE starting video playback
-      // so React reconciliation/paint never stalls frames 1-6 on Software-GL.
+      // Commit React UI state (setIsPlaying(true)) and yield 2 rAFs BEFORE starting video playback
+      // so React reconciliation/paint never stalls frames 1-6 and VSync phase settles cleanly.
       onResumeUi?.();
-      await Promise.race([
-        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-        new Promise<void>((resolve) => setTimeout(resolve, 50))
-      ]);
-      // Offset 8ms into the 16.67ms VSync period so WallClockTimeSource sits in mid-VSync (~8.3ms margin on both sides)
-      await new Promise<void>((resolve) => setTimeout(resolve, 8));
+      for (let i = 0; i < 2; i++) {
+        await Promise.race([
+          new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+          new Promise<void>((resolve) => setTimeout(resolve, 50))
+        ]);
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 4));
       if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;
@@ -316,7 +318,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       seekRemotion(frozenFrame);
       const video = getVideo();
       if (video && video.src) {
-        video.currentTime = frozenFrame / fps;
+        video.currentTime = (frozenFrame + 0.05) / fps;
         armFirstResumeFrame(video);
       }
     }

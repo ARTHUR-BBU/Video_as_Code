@@ -1,15 +1,15 @@
 {
   "acceptanceGate": "M1_3_SCRUB_DIFF_LOCK_AND_VISIBILITY_GUARD",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Cases 4 & 5)",
-  "evaluatedAt": "2026-12-11T01:12:29.194Z",
-  "totalDurationSeconds": 46.8,
+  "evaluatedAt": "2026-12-11T02:04:03.552Z",
+  "totalDurationSeconds": 44.54,
   "mode": "GATE_EVALUATION",
   "skeletonArmed": true,
   "criteria": {
     "c1_scrubDiffLock": {
       "testCaseId": "TC-SYNC-02",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.3 & §8.2 Use Case 4)",
-      "evaluatedAt": "2026-12-11T01:12:04.778Z",
+      "evaluatedAt": "2026-12-11T02:03:45.507Z",
       "readbackChannel": "CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY",
       "targetFrame": 450,
       "expectedTimeS": 7.5,
@@ -52,7 +52,7 @@
     "c2_visibilityThrottle": {
       "testCaseId": "TC-SYNC-03",
       "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §8.2 Use Case 5)",
-      "evaluatedAt": "2026-12-11T01:12:29.191Z",
+      "evaluatedAt": "2026-12-11T02:04:03.547Z",
       "driver": "CHROME_CDP_REAL_WINDOW_VISIBILITY_AND_AUDIO_OUTPUT_TIMESTAMP_RVFC",
       "freezeTargetFrame": 300,
       "hiddenDurationMs": 3000,
@@ -82,7 +82,7 @@
         "firstSampledMediaTimeS": 5.0333,
         "bogusSamplesWhileHidden": 0,
         "recoveryFrames": 1,
-        "postRecoveryMaxAbsErrorMs": 3.367,
+        "postRecoveryMaxAbsErrorMs": 3.422,
         "postRecoverySampleCount": 60,
         "hasPhysicalVariance": true
       },
