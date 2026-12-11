@@ -37,6 +37,7 @@ yarn-error.log*
 # Legacy Experimental Replicas (External Boundary Sanitization)
 /space_bunny_replica/
 /deconstruct/space_bunny/
+/skills/.upgrade-staging/
 
 # Root-Level Scratch Media, Ad-Hoc Exports & Local Pipelines (Kept off Git)
 /*.mp4
