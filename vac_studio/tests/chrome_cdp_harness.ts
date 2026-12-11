@@ -7,20 +7,24 @@
  * 3. HyperFrames Three.js/GSAP deterministic postMessage seek verification
  */
 
-import { spawn, ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
+import { createVacTempDir, VacTempDirHandle } from '../src/utils/vacTemp.js';
 
 export class ChromeCdpHarness {
   public chrome: ChildProcess;
   public ws: WebSocket | null = null;
   public cdpPort: number;
   private msgId = 1;
+  private tempHandle: VacTempDirHandle;
 
   constructor(cdpPort = 9225) {
     this.cdpPort = cdpPort;
+    this.tempHandle = createVacTempDir('cdp', { label: 'chrome' });
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
     this.chrome = spawn(chromePath, [
       '--headless=new',
+      `--user-data-dir=${this.tempHandle.dir}`,
       `--remote-debugging-port=${cdpPort}`,
       '--no-proxy-server',
       '--proxy-server=direct://',
@@ -144,10 +148,13 @@ export class ChromeCdpHarness {
     try {
       this.ws?.close();
       if (process.platform === 'win32' && this.chrome.pid) {
-        spawn('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F']);
+        spawnSync('taskkill', ['/pid', String(this.chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 3000 });
       } else {
         this.chrome.kill();
       }
+    } catch {}
+    try {
+      this.tempHandle.cleanup();
     } catch {}
   }
 }

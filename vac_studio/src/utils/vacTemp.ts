@@ -1,0 +1,386 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const DEFAULT_WIN_TEMP_ROOT = 'D:\\VacTemp';
+export const IN_USE_MARKER_FILE = '.vac-in-use.json';
+export const PROTECT_RECENT_MS = 30 * 60 * 1000;
+export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const MAX_COMPLETED_AUDITS = 3;
+export const DEFAULT_MAX_TOTAL_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
+
+export type VacTempCategory = 'cdp' | 'audit' | 'flag' | 'ab' | 'dxva' | 'general' | (string & {});
+
+export interface InUseMarker {
+  pid: number;
+  startedAt: string;
+  category: string;
+  runId: string;
+  label?: string;
+}
+
+export interface VacTempDirHandle {
+  dir: string;
+  root: string;
+  category: string;
+  runId: string;
+  cleanup: () => void;
+  markCompleted: () => void;
+}
+
+export interface SweepOptions {
+  root?: string;
+  excludeDirs?: string[];
+  protectRecentMs?: number;
+  maxAgeMs?: number;
+  maxCompletedAudits?: number;
+  maxTotalBytes?: number;
+  nowMs?: number;
+}
+
+export interface SweepResult {
+  root: string;
+  deletedDirs: string[];
+  deletedBytes: number;
+  skippedProtected: string[];
+  remainingBytes: number;
+  quotaExceeded: boolean;
+}
+
+export interface CreateVacTempOptions {
+  root?: string;
+  label?: string;
+  runId?: string;
+  skipSweep?: boolean;
+  sweepOptions?: Omit<SweepOptions, 'root' | 'excludeDirs'>;
+}
+
+let warnedFallback = false;
+
+function sanitizeSegment(value: string): string {
+  const cleaned = value.trim().replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
+    throw new Error(`VAC_TEMP_INVALID_SEGMENT: "${value}"`);
+  }
+  return cleaned;
+}
+
+function isWithinRoot(candidatePath: string, rootPath: string): boolean {
+  const resolvedRoot = path.resolve(rootPath);
+  const resolvedCandidate = path.resolve(candidatePath);
+  const rel = path.relative(resolvedRoot, resolvedCandidate);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function isSymlinkOrReparse(targetPath: string): boolean {
+  try {
+    return fs.lstatSync(targetPath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function tryEnsureWritableDir(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    if (isSymlinkOrReparse(dirPath)) return false;
+    const probe = path.join(dirPath, `.vac-write-probe-${process.pid}-${Date.now()}`);
+    fs.writeFileSync(probe, 'ok', 'utf-8');
+    fs.rmSync(probe, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveVacTempRoot(explicitRoot?: string): string {
+  const envRoot = process.env.VAC_TEMP_ROOT?.trim();
+  const preferred = explicitRoot?.trim() || envRoot || (process.platform === 'win32' ? DEFAULT_WIN_TEMP_ROOT : path.join(os.tmpdir(), 'VacTemp'));
+  const resolvedPreferred = path.resolve(preferred);
+
+  if (tryEnsureWritableDir(resolvedPreferred)) {
+    return resolvedPreferred;
+  }
+
+  const fallback = path.resolve(path.join(os.tmpdir(), 'VacTemp'));
+  if (!warnedFallback) {
+    warnedFallback = true;
+    console.warn(`[VAC-TEMP] WARNING: Preferred root "${resolvedPreferred}" unavailable or not writable; falling back to "${fallback}".`);
+  }
+  fs.mkdirSync(fallback, { recursive: true });
+  return fallback;
+}
+
+function computeDirSizeBytes(dirPath: string): number {
+  let total = 0;
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dirPath, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        total += computeDirSizeBytes(full);
+      } else if (entry.isFile()) {
+        try {
+          total += fs.statSync(full).size;
+        } catch {}
+      }
+    }
+  } catch {}
+  return total;
+}
+
+function readInUseMarker(dirPath: string): InUseMarker | null {
+  try {
+    const raw = fs.readFileSync(path.join(dirPath, IN_USE_MARKER_FILE), 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.pid === 'number') {
+      return parsed as InUseMarker;
+    }
+  } catch {}
+  return null;
+}
+
+function isProtectedRunDir(
+  dirPath: string,
+  nowMs: number,
+  protectRecentMs: number,
+  excludeSet: Set<string>
+): { protected: boolean; mtimeMs: number; hasMarker: boolean } {
+  const resolved = path.resolve(dirPath);
+  if (excludeSet.has(resolved)) {
+    return { protected: true, mtimeMs: nowMs, hasMarker: true };
+  }
+  if (isSymlinkOrReparse(resolved)) {
+    return { protected: true, mtimeMs: nowMs, hasMarker: false };
+  }
+  let mtimeMs = nowMs;
+  try {
+    const st = fs.statSync(resolved);
+    mtimeMs = st.mtimeMs;
+  } catch {}
+
+  const marker = readInUseMarker(resolved);
+  if (marker && isPidAlive(marker.pid)) {
+    return { protected: true, mtimeMs, hasMarker: true };
+  }
+
+  const markerTs = marker?.startedAt ? Date.parse(marker.startedAt) : NaN;
+  const effectiveTs = Number.isFinite(markerTs) ? Math.max(mtimeMs, markerTs) : mtimeMs;
+  if (nowMs - effectiveTs < protectRecentMs) {
+    return { protected: true, mtimeMs, hasMarker: Boolean(marker) };
+  }
+
+  return { protected: false, mtimeMs, hasMarker: Boolean(marker) };
+}
+
+function safeRemoveDir(dirPath: string, rootPath: string): boolean {
+  const resolved = path.resolve(dirPath);
+  if (!isWithinRoot(resolved, rootPath) || isSymlinkOrReparse(resolved)) {
+    return false;
+  }
+  try {
+    fs.rmSync(resolved, { recursive: true, force: true });
+    return !fs.existsSync(resolved);
+  } catch {
+    return false;
+  }
+}
+
+export function markVacTempDirCompleted(dirPath: string, explicitRoot?: string): void {
+  const root = resolveVacTempRoot(explicitRoot);
+  const resolved = path.resolve(dirPath);
+  if (!isWithinRoot(resolved, root)) {
+    throw new Error(`VAC_TEMP_PATH_OUTSIDE_ROOT: "${resolved}" is not inside "${root}"`);
+  }
+  try {
+    fs.rmSync(path.join(resolved, IN_USE_MARKER_FILE), { force: true });
+  } catch {}
+}
+
+export function releaseVacTempDir(dirPath: string, explicitRoot?: string): boolean {
+  const root = resolveVacTempRoot(explicitRoot);
+  const resolved = path.resolve(dirPath);
+  if (!isWithinRoot(resolved, root)) {
+    throw new Error(`VAC_TEMP_PATH_OUTSIDE_ROOT: "${resolved}" is not inside "${root}"`);
+  }
+  markVacTempDirCompleted(resolved, root);
+  return safeRemoveDir(resolved, root);
+}
+
+export function sweepVacTemp(options: SweepOptions = {}): SweepResult {
+  const root = resolveVacTempRoot(options.root);
+  const nowMs = options.nowMs ?? Date.now();
+  const protectRecentMs = options.protectRecentMs ?? PROTECT_RECENT_MS;
+  const maxAgeMs = options.maxAgeMs ?? MAX_AGE_MS;
+  const maxCompletedAudits = options.maxCompletedAudits ?? MAX_COMPLETED_AUDITS;
+  const maxTotalBytes = options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES;
+  const excludeSet = new Set((options.excludeDirs ?? []).map((p) => path.resolve(p)));
+
+  const deletedDirs: string[] = [];
+  const skippedProtected: string[] = [];
+  let deletedBytes = 0;
+
+  interface RunEntry {
+    category: string;
+    dir: string;
+    mtimeMs: number;
+    sizeBytes: number;
+    protected: boolean;
+    hasMarker: boolean;
+  }
+
+  const entries: RunEntry[] = [];
+  let categoryDirs: fs.Dirent[] = [];
+  try {
+    categoryDirs = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return { root, deletedDirs, deletedBytes, skippedProtected, remainingBytes: 0, quotaExceeded: false };
+  }
+
+  for (const catDirent of categoryDirs) {
+    if (!catDirent.isDirectory() || catDirent.isSymbolicLink()) continue;
+    const catPath = path.join(root, catDirent.name);
+    let runDirents: fs.Dirent[] = [];
+    try {
+      runDirents = fs.readdirSync(catPath, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const runDirent of runDirents) {
+      if (!runDirent.isDirectory() || runDirent.isSymbolicLink()) continue;
+      const runPath = path.resolve(path.join(catPath, runDirent.name));
+      const prot = isProtectedRunDir(runPath, nowMs, protectRecentMs, excludeSet);
+      const sizeBytes = computeDirSizeBytes(runPath);
+      if (prot.protected) {
+        skippedProtected.push(runPath);
+      }
+      entries.push({
+        category: catDirent.name,
+        dir: runPath,
+        mtimeMs: prot.mtimeMs,
+        sizeBytes,
+        protected: prot.protected,
+        hasMarker: prot.hasMarker
+      });
+    }
+  }
+
+  const removeEntry = (entry: RunEntry): boolean => {
+    if (safeRemoveDir(entry.dir, root)) {
+      deletedDirs.push(entry.dir);
+      deletedBytes += entry.sizeBytes;
+      return true;
+    }
+    return false;
+  };
+
+  const remaining: RunEntry[] = [];
+  // 1. Reclaim any unprotected directory older than 24h (maxAgeMs)
+  for (const entry of entries) {
+    if (!entry.protected && nowMs - entry.mtimeMs > maxAgeMs) {
+      if (!removeEntry(entry)) remaining.push(entry);
+    } else {
+      remaining.push(entry);
+    }
+  }
+
+  // 2. Keep at most maxCompletedAudits (3) newest completed/unprotected audit directories
+  const eligibleAudits = remaining
+    .filter((e) => e.category === 'audit' && !e.protected && !e.hasMarker)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (eligibleAudits.length > maxCompletedAudits) {
+    const toEvict = new Set(eligibleAudits.slice(maxCompletedAudits).map((e) => e.dir));
+    for (let i = remaining.length - 1; i >= 0; i--) {
+      if (toEvict.has(remaining[i].dir) && removeEntry(remaining[i])) {
+        remaining.splice(i, 1);
+      }
+    }
+  }
+
+  // 3. Enforce total quota (5 GB default), evicting oldest unprotected directories first
+  let remainingBytes = remaining.reduce((acc, e) => acc + e.sizeBytes, 0);
+  if (remainingBytes > maxTotalBytes) {
+    const evictOrder = remaining.filter((e) => !e.protected).sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const candidate of evictOrder) {
+      if (remainingBytes <= maxTotalBytes) break;
+      if (removeEntry(candidate)) {
+        remainingBytes -= candidate.sizeBytes;
+      }
+    }
+  }
+
+  const quotaExceeded = remainingBytes > maxTotalBytes;
+  if (quotaExceeded) {
+    console.warn(
+      `[VAC-TEMP-QUOTA-WARNING] "${root}" still uses ${(remainingBytes / (1024 * 1024)).toFixed(2)} MB ` +
+        `(cap ${(maxTotalBytes / (1024 * 1024)).toFixed(2)} MB) because remaining directories are protected/active.`
+    );
+  }
+
+  return {
+    root,
+    deletedDirs,
+    deletedBytes,
+    skippedProtected,
+    remainingBytes,
+    quotaExceeded
+  };
+}
+
+export function createVacTempDir(category: VacTempCategory, options: CreateVacTempOptions = {}): VacTempDirHandle {
+  const root = resolveVacTempRoot(options.root);
+  const safeCat = sanitizeSegment(category);
+  const labelPart = options.label ? `-${sanitizeSegment(options.label)}` : '';
+  const tsPart = new Date().toISOString().replace(/[:.]/g, '-');
+  const randPart = crypto.randomBytes(3).toString('hex');
+  const runId = options.runId ? sanitizeSegment(options.runId) : `${tsPart}-p${process.pid}-${randPart}${labelPart}`;
+
+  if (!options.skipSweep) {
+    sweepVacTemp({
+      root,
+      ...(options.sweepOptions ?? {})
+    });
+  }
+
+  const catDir = path.join(root, safeCat);
+  fs.mkdirSync(catDir, { recursive: true });
+  const dir = path.resolve(path.join(catDir, runId));
+  fs.mkdirSync(dir, { recursive: true });
+
+  const marker: InUseMarker = {
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    category: safeCat,
+    runId,
+    label: options.label
+  };
+  fs.writeFileSync(path.join(dir, IN_USE_MARKER_FILE), JSON.stringify(marker, null, 2), 'utf-8');
+
+  let cleaned = false;
+  return {
+    dir,
+    root,
+    category: safeCat,
+    runId,
+    markCompleted: () => {
+      markVacTempDirCompleted(dir, root);
+    },
+    cleanup: () => {
+      if (cleaned) return;
+      cleaned = true;
+      releaseVacTempDir(dir, root);
+    }
+  };
+}
