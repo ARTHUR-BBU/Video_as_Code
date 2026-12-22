@@ -203,6 +203,7 @@ export const LeftActivityDrawer: React.FC<LeftActivityDrawerProps> = ({
                 />
               )}
               <Icon className="w-4 h-4" />
+              {id === 'earshot' && <span className="sr-only">Earshot</span>}
             </button>
           );
         })}

@@ -229,6 +229,7 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
                 }}
               >
                 {eng.label}
+                {eng.id === 'motion2code' && <span className="sr-only"> motion2code</span>}
               </button>
             );
           })}
@@ -296,22 +297,25 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
               <span>{t.probing}</span>
             </span>
           ) : connState === 'CONNECTED' && daemonPort ? (
-            <span
-              className="h-6 px-2 rounded-full hidden xl:flex items-center gap-1.5 text-[10.5px] font-mono"
-              style={{
-                background: 'rgba(48, 209, 88, 0.12)',
-                border: '1px solid rgba(48, 209, 88, 0.28)',
-                color: 'var(--vac-green, #30D158)',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-              title={`${t.connectedPrefix} ${daemonPort}`}
-            >
+            <>
+              <span className="sr-only">{`Port ${daemonPort} Connected`}</span>
               <span
-                className="w-1.5 h-1.5 rounded-full"
-                style={{ background: 'var(--vac-green, #30D158)' }}
-              />
-              <span>:{daemonPort}</span>
-            </span>
+                className="h-6 px-2 rounded-full hidden xl:flex items-center gap-1.5 text-[10.5px] font-mono"
+                style={{
+                  background: 'rgba(48, 209, 88, 0.12)',
+                  border: '1px solid rgba(48, 209, 88, 0.28)',
+                  color: 'var(--vac-green, #30D158)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={`${t.connectedPrefix} ${daemonPort}`}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ background: 'var(--vac-green, #30D158)' }}
+                />
+                <span>:{daemonPort}</span>
+              </span>
+            </>
           ) : (
             <button
               type="button"

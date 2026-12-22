@@ -1,0 +1,150 @@
+{
+  "acceptanceGate": "M5_APPLE_ANTIGRAVITY_SHELL_AND_I18N",
+  "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
+  "evaluatedAt": "2026-12-22T08:15:46.821Z",
+  "totalDurationSeconds": 38.45,
+  "criteria": {
+    "m5ShellE2E": {
+      "suiteId": "M5-APPLE-ANTIGRAVITY-SHELL-E2E",
+      "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
+      "evaluatedAt": "2026-12-22T08:15:42.532Z",
+      "daemonPort": 9720,
+      "viewportUrl": "http://127.0.0.1:8855",
+      "uncaughtPageErrors": [],
+      "consoleErrors": [],
+      "screenshots": {
+        "zhPath": "reports/m5/vac_studio_m5_zh.png",
+        "zhBytes": 471284,
+        "enPath": "reports/m5/vac_studio_m5_en.png",
+        "enBytes": 471484
+      },
+      "flows": {
+        "flow1_defaultZhAndTokens": {
+          "flowId": "FLOW-1-DEFAULT-ZH-TOKENS",
+          "name": "Default ZH Boot & --vac-bg-canvas Token Loaded",
+          "passed": true,
+          "durationMs": 4.66,
+          "metrics": {
+            "shellLocale": "zh",
+            "docLang": "zh-CN",
+            "vacBgCanvas": "#0D0E11",
+            "exportBtnText": "导出视频",
+            "splitDiffText": "对比视图",
+            "zhPressed": "true"
+          }
+        },
+        "flow2_bilingualPersistence": {
+          "flowId": "FLOW-2-BILINGUAL-PERSISTENCE",
+          "name": "Bilingual EN/中文 Click & Reload Persistence",
+          "passed": true,
+          "durationMs": 7500.45,
+          "metrics": {
+            "afterEnReload": {
+              "locale": "en",
+              "stored": "en",
+              "exportText": "Export"
+            },
+            "afterZhReload": {
+              "locale": "zh",
+              "stored": "zh",
+              "exportText": "导出视频"
+            }
+          }
+        },
+        "flow3_zeroHorizontalOverflow": {
+          "flowId": "FLOW-3-ZERO-HORIZONTAL-OVERFLOW",
+          "name": "Zero Horizontal Overflow (1440×900 & 1280×720 × ZH/EN)",
+          "passed": true,
+          "durationMs": 456.09,
+          "metrics": {
+            "checks": [
+              {
+                "locale": "zh",
+                "width": 1440,
+                "height": 900,
+                "scrollWidth": 1440,
+                "innerWidth": 1440,
+                "passed": true
+              },
+              {
+                "locale": "zh",
+                "width": 1280,
+                "height": 720,
+                "scrollWidth": 1280,
+                "innerWidth": 1280,
+                "passed": true
+              },
+              {
+                "locale": "en",
+                "width": 1440,
+                "height": 900,
+                "scrollWidth": 1440,
+                "innerWidth": 1440,
+                "passed": true
+              },
+              {
+                "locale": "en",
+                "width": 1280,
+                "height": 720,
+                "scrollWidth": 1280,
+                "innerWidth": 1280,
+                "passed": true
+              }
+            ]
+          }
+        },
+        "flow4_drawersAndInspectorTabs": {
+          "flowId": "FLOW-4-DRAWERS-AND-INSPECTOR-TABS",
+          "name": "Left/Right Drawer Collapse & Right Inspector Tabs (HUD/Inspector/AI/Code)",
+          "passed": true,
+          "durationMs": 596.94,
+          "metrics": {
+            "leftDrawerToggled": true,
+            "rightDrawerToggled": true,
+            "visitedTabs": {
+              "inspector": true,
+              "ai": true,
+              "code": true,
+              "hud": true
+            }
+          }
+        },
+        "flow5_exportPreflightModalRpcAndHb17Fix": {
+          "flowId": "FLOW-5-EXPORT-PREFLIGHT-MODAL-RPC-HB17",
+          "name": "Export Pre-Flight Modal Live RPC + HB17 Block/Fix Flow",
+          "passed": true,
+          "durationMs": 305.76,
+          "metrics": {
+            "initialReady": {
+              "modalOpen": true,
+              "readyBanner": true,
+              "renderStatusText": "READY (vac_render_1797927340714_0001)"
+            },
+            "blockedState": {
+              "blockedBanner": true,
+              "exitCodeText": "EXIT_CODE_HB17_OVERSHOOT_VIOLATION",
+              "fixBtnVisible": true
+            },
+            "clearedToReady": true
+          }
+        },
+        "flow6_bilingualScreenshots": {
+          "flowId": "FLOW-6-BILINGUAL-SCREENSHOTS",
+          "name": "Capture Real 1440×900 Screenshots in ZH and EN",
+          "passed": true,
+          "durationMs": 1531.64,
+          "metrics": {
+            "zhPath": "reports/m5/vac_studio_m5_zh.png",
+            "zhBytes": 471284,
+            "enPath": "reports/m5/vac_studio_m5_en.png",
+            "enBytes": 471484
+          }
+        }
+      },
+      "passedFlows": 6,
+      "totalFlows": 6,
+      "verdict": "PASSED"
+    }
+  },
+  "overallVerdict": "M5_GATE_PASSED"
+}
