@@ -135,6 +135,18 @@
       "excludes": ["full production app build without reference extraction"],
       "dependencies": ["node >= 18", "headless Chromium (optional; eye fallback supported)"],
       "fallback": "Manual visual measurement into taste/<slug>/index.html"
+    },
+    {
+      "slot": "project_autopilot_workflow",
+      "owner": "vac-project-autopilot",
+      "path": "skills/vac-project-autopilot/SKILL.md",
+      "status": "ready-in-repo",
+      "pipeline": [],
+      "disambiguation": "Use to orchestrate multi-agent project delivery (5-role swarm topology, 6-stage Dev->Audit->CI->UAT loop, 6 Golden Task Templates, and interactive decision gates) in any repository; for video/motion QA gates specifically, use motion-video-director.",
+      "triggers": ["project autopilot", "swarm kickoff", "task playbook", "milestone governance", "多智能体自治开发", "任务圣经"],
+      "excludes": ["direct video rendering or pixel-level motion QA (use cinetic / motion-video-director)"],
+      "dependencies": ["none (workflow & governance specification)"],
+      "fallback": "Manual coordination using VAC-TASK-PLAYBOOK.md and VAC-STUDIO-DEV-CHARTER.md"
     }
   ]
 }

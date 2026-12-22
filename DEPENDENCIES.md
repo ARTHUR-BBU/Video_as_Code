@@ -1,6 +1,6 @@
 # Third-Party Reference Repositories & Skill Dependency Manifest
 
-As per the VAC Studio design doctrine (*"君子使物，不以物使，一切为我所用"*), this manifest registers all 11 capabilities in `skills/` plus external reference checkouts excluded by `.gitignore`. Machine-readable upstream provenance and LF-normalized SHA-256 digests are locked in `skills/upstreams.lock.json`.
+As per the VAC Studio design doctrine (*"君子使物，不以物使，一切为我所用"*), this manifest registers all 12 capabilities in `skills/` plus external reference checkouts excluded by `.gitignore`. Machine-readable upstream provenance and LF-normalized SHA-256 digests are locked in `skills/upstreams.lock.json`.
 
 ## 1. Local Skills Inventory (`skills/`)
 
@@ -17,6 +17,7 @@ As per the VAC Studio design doctrine (*"君子使物，不以物使，一切为
 | **photographing-software** | Third-party (`ibelick/skills`, `aa3806d`, MIT) | `ready-in-repo` (`SKILL.md`) | Node 18+, headless Chrome/CDP, Three.js (WebGL) |
 | **device-frames** | Third-party (`ibelick/skills`, `aa3806d`, MIT) | `ready-in-repo` (`SKILL.md`) | Pure CSS/SVG/HTML |
 | **extract-taste** | Third-party (`ibelick/skills`, `aa3806d`, MIT) | `ready-in-repo` (`SKILL.md` + `measure.mjs` + `canvas/`) | Node 18+, headless Chromium (optional) |
+| **vac-project-autopilot** | In-repo authored (`VAC Studio`) | `ready-in-repo` (`SKILL.md`) | Pure workflow & governance spec (project-agnostic) |
 
 ## 2. Third-Party Reference Checkouts (`.gitignore` excluded) & Upstream Sources
 
