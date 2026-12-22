@@ -77,6 +77,9 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         }
         pendingResumeStart = false;
         lastVideoMediaTime = meta.mediaTime;
+        // One-time initial resume anchor: align the Master Clock once to the first decoded
+        // video presentation time (mediaTime) before steady-state playback begins. Once
+        // steady-state playback is running (startRvfc), the Master Clock is never rewritten.
         clock.seekTimeS(meta.mediaTime);
         clock.playSync(false, meta.expectedDisplayTime);
         startRvfc();
@@ -148,7 +151,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       lastVideoMediaTime = metadata.mediaTime;
 
       const fps = clock.getFps();
-      // Independent audio hardware output timestamp extrapolated to expectedDisplayTime (never rewrite Master Clock!)
+      // Steady-state playback: independent audio hardware output timestamp extrapolated to expectedDisplayTime (Master Clock is never rewritten during steady-state playback)
       const audioSample = clock.getAudioTimeAtDisplayMs(metadata.expectedDisplayTime);
       const tAudioS = audioSample.timeS;
       const tVideoS = metadata.mediaTime;

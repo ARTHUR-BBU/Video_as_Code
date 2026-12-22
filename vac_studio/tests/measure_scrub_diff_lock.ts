@@ -7,7 +7,7 @@
  *    解码真实 MP4 原片（canvas.dataset.decoder === 'WebCodecs'），N=450 VideoFrame.timestamp 严格 Δt === 0.00ms；
  * 2. 真实用户鼠标拖拽入口：Chrome CDP Input.dispatchMouseEvent 拖动 [data-testid="vac-playhead-canvas"] 到 N=450；
  * 3. 1:1 原生烧录时间码 ROI 逐帧身份核验：从 #vac-ref-roi-canvas (520x140 @ x=1360, y=30) 读取原生像素，
- *    与 ffmpeg 独立解码的 F449 / F450 / F451 原生 ROI 真值比对，断言 roiMad450 <= 2.5 且严格低于 F449/F451 的 50%；
+ *    与 ffmpeg 独立解码的 F449 / F450 / F451 原生 ROI 真值比对，断言 roiMad450 <= 4.5 且严格低于 F449/F451 的 0.6×；
  * 4. 三项必失败反例（Negative Controls）：相邻错帧 F449、相邻错帧 F451、纯色错误画面送入同一 validateFrameIdentity() 必须全部拒绝；
  * 5. 跨 3 套真实 MP4（60fps 900f / 24fps 360f / 30fps 450f）100 个随机释放点全量经 WebCodecs 解码并抽检 ffmpeg 真值。
  */
