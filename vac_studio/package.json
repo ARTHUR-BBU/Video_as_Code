@@ -18,6 +18,7 @@
     "test:m1:3": "npx tsx tests/run_m1_3_gate_suite.ts",
     "test:m2": "npx tsx tests/run_m2_gate_suite.ts",
     "test:m3": "npx tsx tests/run_m3_gate_suite.ts",
+    "test:m4": "tsx tests/run_m4_gate_suite.ts",
     "test:m3:earshot": "npx tsx tests/measure_earshot_psychoacoustic.ts",
     "test:m3:hud": "npx tsx tests/measure_hud_motion_gates.ts",
     "test:ir": "npx tsx tests/test_ir_bridge_roundtrip.ts",

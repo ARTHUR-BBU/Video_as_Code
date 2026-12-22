@@ -367,6 +367,17 @@ export function App() {
             damping: springParams.damping,
             stiffness: springParams.stiffness,
             mass: springParams.mass
+          },
+          springSimulation: {
+            fromPx: springParams.fromPx ?? 0,
+            toPx: springParams.targetPx,
+            fps,
+            durationFrames: Math.max(60, Math.round(fps * 2)),
+            spring: {
+              damping: springParams.damping,
+              stiffness: springParams.stiffness,
+              mass: springParams.mass
+            }
           }
         }
       });
