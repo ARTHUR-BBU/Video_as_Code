@@ -1,0 +1,107 @@
+{
+  "testCaseId": "TC-EARSHOT-01",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.0 §0 & §8.5)",
+  "evaluatedAt": "2026-12-22T03:17:36.659Z",
+  "workload": {
+    "sampleRate": 48000,
+    "fps": 60,
+    "durationSeconds": 10,
+    "nominalTriggerFrame": 300,
+    "nominalTriggerSec": 5,
+    "expectedOffsetMs": -33,
+    "expectedOnsetFrame": 298,
+    "expectedNotchStartFrame": 270,
+    "expectedNotchEndFrame": 300,
+    "expectedReleaseFrame": 301,
+    "expectedStopDownDepthDb": 9,
+    "targetLufs": -14
+  },
+  "ituBs1770CalibrationCheck": {
+    "referenceSignal": "997 Hz 0 dBFS peak mono sine (4.0s, EBU Tech 3341)",
+    "expectedLufs": -3.0103,
+    "measuredLufs": -3.0103,
+    "errorLu": 0,
+    "passed": true
+  },
+  "positiveControl": {
+    "passed": true,
+    "reasons": [],
+    "onsetCrossCorrSfxMs": -33,
+    "onsetCrossCorrMasterMs": -33,
+    "onsetCrossCorrMasterPeak": 0.9058,
+    "onsetDetectedFrame": 298,
+    "onsetEnergyDetectorMs": -32.7292,
+    "preNotchDeltaDb": 0,
+    "rampMonotonicDecrease": true,
+    "rampSubWindowAttenuationsDb": [
+      0.4193,
+      2.7676,
+      6.0346,
+      8.4745
+    ],
+    "notchFloorAttenuationDb": 9,
+    "releaseImmediateRiseDb": 1.6894,
+    "postRecoveryDeltaDb": 0,
+    "globalPumpingMaxDevDb": 0,
+    "globalPumpingRmsDevDb": 0,
+    "hasGlobalSidechainPumping": false,
+    "bedBaselineLufs": -14,
+    "masterIntegratedLufs": -14,
+    "masterSamplePeakDbfs": -4.0358
+  },
+  "negativeControls": [
+    {
+      "id": "NEG-01-NO-PSYCHOACOUSTIC-OFFSET",
+      "description": "Disable psychoacoustic lead bias (SFX fires at F300 / 0ms instead of F298 / -33ms)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "SFX onset delay mismatch: measured=0.000ms, expected=-33ms (±1.0ms)",
+        "MasterMix cross-correlation onset failed: delay=0.000ms, corr=0.8735",
+        "Detected onset frame=300, expected=298",
+        "Independent energy-onset detector mismatch: measured=0.271ms, expected=-33ms"
+      ]
+    },
+    {
+      "id": "NEG-02-NO-STOP-DOWN-NOTCH",
+      "description": "Disable Stop-Down Notch ducking (0 dB attenuation in F270..300)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "MasterMix cross-correlation onset failed: delay=-33.000ms, corr=0.6475",
+        "Stop-Down ramp not smoothly monotonic across [4.50s..4.70s]: [0, 0, 0, 0] dB",
+        "Stop-Down Notch floor attenuation mismatch: measured=0.000 dB, expected=9.00 dB (±0.25 dB)",
+        "Frame 301 release did not promptly rise: delta=-0.686 dB (expected >= 1.5 dB)"
+      ]
+    },
+    {
+      "id": "NEG-03-WRONG-DUCKING-DEPTH",
+      "description": "Shallow Stop-Down depth (2.0 dB instead of 9.0 dB)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "MasterMix cross-correlation onset failed: delay=-33.000ms, corr=0.7185",
+        "Stop-Down Notch floor attenuation mismatch: measured=2.000 dB, expected=9.00 dB (±0.25 dB)",
+        "Frame 301 release did not promptly rise: delta=-0.202 dB (expected >= 1.5 dB)"
+      ]
+    },
+    {
+      "id": "NEG-04-HB19-GLOBAL-SIDECHAIN-PUMPING",
+      "description": "Inject 2 Hz -3.0 dB global sidechain pumping outside the local notch",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "Pre-notch baseline drifted: -1.4048 dB (expected 0.00 ±0.05 dB)",
+        "Stop-Down Notch floor attenuation mismatch: measured=10.510 dB, expected=9.00 dB (±0.25 dB)",
+        "Post-recovery baseline did not return to unity: -1.3886 dB (expected 0.00 ±0.05 dB)",
+        "HB19 Global sidechain pumping detected outside notch: maxDev=2.908 dB"
+      ]
+    },
+    {
+      "id": "NEG-05-WRONG-LUFS-CALIBRATION",
+      "description": "Over-drive master mix by +4.0 dB (-10.0 LUFS instead of -14.0 LUFS)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "Master mix loudness mismatch: -10.000 LUFS (expected -14 ±0.25)"
+      ]
+    }
+  ],
+  "allNegativeControlsRejected": true,
+  "verdict": "PASSED"
+}
