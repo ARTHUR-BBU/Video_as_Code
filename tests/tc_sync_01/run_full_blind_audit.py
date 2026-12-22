@@ -1,9 +1,11 @@
+import argparse
 import os
 import json
 import csv
 import math
 import random
 import hashlib
+from pathlib import Path
 
 def calculate_sha256(filepath):
     h = hashlib.sha256()
@@ -130,8 +132,28 @@ def simulate_stream_sync(fps, total_frames, seed, kp=6.0, ki=0.8, is_complex=Fal
         "records": records
     }
 
+def resolve_output_dir(argv=None) -> Path:
+    parser = argparse.ArgumentParser(
+        description="TC-SYNC-01 Multi-Asset Blind Testing & Statistical Audit Suite"
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=os.environ.get("TC_SYNC_01_OUTPUT_DIR"),
+        help=(
+            "Directory for generated telemetry CSVs, summary JSON, and manifest JSON "
+            "(defaults to the script directory; can also be set via TC_SYNC_01_OUTPUT_DIR)."
+        ),
+    )
+    args = parser.parse_args(argv)
+    script_dir = Path(__file__).resolve().parent
+    output_dir = Path(args.output_dir).expanduser().resolve() if args.output_dir else script_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return output_dir
+
+
 def main():
-    test_dir = r"F:\Video_as_Code\tests\tc_sync_01"
+    script_dir = Path(__file__).resolve().parent
+    output_dir = resolve_output_dir()
     
     assets = [
         {
@@ -252,23 +274,23 @@ def main():
         "gt_status"
     ]
     
-    csv_a_path = os.path.join(test_dir, "tc_sync_01_telemetry_900f.csv")
+    csv_a_path = output_dir / "tc_sync_01_telemetry_900f.csv"
     with open(csv_a_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(csv_outputs["ASSET-A-BASELINE"])
     print(f"[OK] Wrote refined 900-frame telemetry CSV: {csv_a_path}")
 
-    csv_b_path = os.path.join(test_dir, "tc_sync_01_telemetry_asset_b_360f.csv")
+    csv_b_path = output_dir / "tc_sync_01_telemetry_asset_b_360f.csv"
     with open(csv_b_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(csv_outputs["ASSET-B-COMPLEX"])
     print(f"[OK] Wrote Asset B telemetry CSV: {csv_b_path}")
 
-    csv_c_path = os.path.join(test_dir, "tc_sync_01_telemetry_asset_c_450f.csv")
+    csv_c_path = output_dir / "tc_sync_01_telemetry_asset_c_450f.csv"
     with open(csv_c_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(csv_outputs["ASSET-C-BROADCAST"])
     print(f"[OK] Wrote Asset C telemetry CSV: {csv_c_path}")
@@ -368,8 +390,8 @@ def main():
         }
     }
     
-    summary_path = os.path.join(test_dir, "tc_sync_01_summary.json")
-    with open(summary_path, "w", encoding="utf-8") as f:
+    summary_path = output_dir / "tc_sync_01_summary.json"
+    with open(summary_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(summary, f, indent=2)
     print(f"[OK] Wrote comprehensive audit summary JSON: {summary_path}")
 
@@ -397,10 +419,11 @@ def main():
     }
     
     for fname in manifest_files:
-        fpath = os.path.join(test_dir, fname)
-        if os.path.exists(fpath):
+        candidate = output_dir / fname
+        fpath = candidate if candidate.exists() else (script_dir / fname)
+        if fpath.exists():
             sha = calculate_sha256(fpath)
-            size = os.path.getsize(fpath)
+            size = fpath.stat().st_size
             manifest["artifacts"][fname] = {
                 "sha256": sha,
                 "bytes": size
@@ -409,9 +432,9 @@ def main():
             manifest["artifacts"][fname] = {
                 "status": "NOT_FOUND"
             }
-            
-    manifest_path = os.path.join(test_dir, "tc_sync_01_manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
+
+    manifest_path = output_dir / "tc_sync_01_manifest.json"
+    with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, indent=2)
     print(f"[OK] Wrote SHA-256 manifest JSON: {manifest_path}")
 
