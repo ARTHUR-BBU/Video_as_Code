@@ -368,6 +368,74 @@ function runTcHud01(): HudMotionGatesSummary['results']['tcHud01_HB17'] {
     }
   });
 
+  // 5. Hardening (H2): NaN / Infinity trajectory samples MUST be rejected as violated: true
+  const nanRes = evaluateHB17SpringOvershoot({
+    layerId: 'adversarial-nan',
+    layerType: 'text',
+    positionsPx: [80, 40, Number.NaN, 0],
+    targetPx: 0
+  });
+  const infRes = evaluateHB17SpringOvershoot({
+    layerId: 'adversarial-infinity',
+    layerType: 'text',
+    positionsPx: [80, Number.POSITIVE_INFINITY, 0],
+    targetPx: 0
+  });
+  const nonFiniteOk =
+    nanRes.violated === true &&
+    nanRes.severity === 'BLOCKER' &&
+    nanRes.exportLocked === true &&
+    infRes.violated === true &&
+    infRes.severity === 'BLOCKER' &&
+    infRes.exportLocked === true;
+
+  cases.push({
+    name: 'HB17_hardening_rejects_nan_and_infinity_samples',
+    passed: nonFiniteOk,
+    details: {
+      nanViolated: nanRes.violated,
+      nanFrame: nanRes.peakOvershootFrame,
+      infViolated: infRes.violated,
+      infFrame: infRes.peakOvershootFrame
+    }
+  });
+
+  // 6. Hardening (H2): Monotonic overshoot past target + 1.5px that holds without rebound MUST fail
+  const monotonicPosRes = evaluateHB17SpringOvershoot({
+    layerId: 'adversarial-monotonic-overshoot-pos',
+    layerType: 'text',
+    positionsPx: [0, 25, 50, 75, 100, 103, 105, 105, 105],
+    targetPx: 100
+  });
+  const monotonicNegRes = evaluateHB17SpringOvershoot({
+    layerId: 'adversarial-monotonic-overshoot-neg',
+    layerType: 'text',
+    positionsPx: [100, 75, 50, 25, 0, -2, -5, -5, -5],
+    targetPx: 0
+  });
+  const monotonicOk =
+    monotonicPosRes.violated === true &&
+    monotonicPosRes.exportLocked === true &&
+    monotonicPosRes.peakOvershootPx === 5 &&
+    monotonicPosRes.velocityReversalCount === 0 &&
+    monotonicNegRes.violated === true &&
+    monotonicNegRes.exportLocked === true &&
+    monotonicNegRes.peakOvershootPx === 5 &&
+    monotonicNegRes.velocityReversalCount === 0;
+
+  cases.push({
+    name: 'HB17_hardening_catches_monotonic_hold_overshoot',
+    passed: monotonicOk,
+    details: {
+      posViolated: monotonicPosRes.violated,
+      posPeakPx: monotonicPosRes.peakOvershootPx,
+      posReversals: monotonicPosRes.velocityReversalCount,
+      negViolated: monotonicNegRes.violated,
+      negPeakPx: monotonicNegRes.peakOvershootPx,
+      negReversals: monotonicNegRes.velocityReversalCount
+    }
+  });
+
   const allPassed = cases.every((c) => c.passed);
   return {
     verdict: allPassed ? 'PASSED' : 'FAILED',
@@ -516,6 +584,135 @@ function runTcHud02(): HudMotionGatesSummary['results']['tcHud02_HB12'] {
       activePixelCount: blankRes.activePixelCount,
       occupancyRatio: blankRes.occupancyRatio,
       estimatedBackgroundRgb: blankRes.estimatedBackgroundRgb
+    }
+  });
+
+  // 6. Hardening (H1a): Empty full-frame smooth gradient MUST score low / WARNING (not 100% PASS)
+  const gradientBuf = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    const g = Math.round(15 + (180 * y) / (H - 1));
+    let o = y * W * 4;
+    for (let x = 0; x < W; x++) {
+      gradientBuf[o] = Math.round(10 + (200 * x) / (W - 1));
+      gradientBuf[o + 1] = g;
+      gradientBuf[o + 2] = 48;
+      gradientBuf[o + 3] = 255;
+      o += 4;
+    }
+  }
+  const gradientRes = evaluateHB12FrameFullness(gradientBuf, W, H, { frameIndex: 510 });
+  const gradientOk =
+    gradientRes.violated === true &&
+    gradientRes.severity === 'WARNING' &&
+    gradientRes.occupancyPercent < 20;
+
+  cases.push({
+    name: 'HB12_hardening_smooth_gradient_empty_canvas_warns',
+    passed: gradientOk,
+    details: {
+      violated: gradientRes.violated,
+      occupancyPercent: gradientRes.occupancyPercent,
+      activePixelCount: gradientRes.activePixelCount
+    }
+  });
+
+  // 7. Hardening (H1b): 6% random salt-and-pepper noise MUST NOT false-pass (speckles rejected)
+  const noiseBuf = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
+  let prng = 0x12345678;
+  for (let i = 0; i < W * H; i++) {
+    prng = (Math.imul(prng, 1664525) + 1013904223) >>> 0;
+    if ((prng / 4294967296) < 0.06) {
+      const o = i * 4;
+      const v = (prng & 1) === 0 ? 250 : 210;
+      noiseBuf[o] = v;
+      noiseBuf[o + 1] = v;
+      noiseBuf[o + 2] = v;
+    }
+  }
+  const noiseRes = evaluateHB12FrameFullness(noiseBuf, W, H, { frameIndex: 520 });
+  const noiseOk =
+    noiseRes.violated === true &&
+    noiseRes.severity === 'WARNING' &&
+    noiseRes.occupancyPercent < 20;
+
+  cases.push({
+    name: 'HB12_hardening_6pct_salt_pepper_noise_rejected',
+    passed: noiseOk,
+    details: {
+      violated: noiseRes.violated,
+      occupancyPercent: noiseRes.occupancyPercent,
+      activePixelCount: noiseRes.activePixelCount
+    }
+  });
+
+  // 8. Hardening (H1c): 1px thin grid over empty canvas MUST NOT score 100% PASS
+  const gridBuf = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
+  for (let y = 0; y < H; y++) {
+    const isHLine = y % 20 === 0;
+    let o = y * W * 4;
+    for (let x = 0; x < W; x++) {
+      if (isHLine || x % 20 === 0) {
+        gridBuf[o] = 220;
+        gridBuf[o + 1] = 220;
+        gridBuf[o + 2] = 220;
+      }
+      o += 4;
+    }
+  }
+  const gridRes = evaluateHB12FrameFullness(gridBuf, W, H, { frameIndex: 530 });
+  const gridOk =
+    gridRes.violated === true &&
+    gridRes.severity === 'WARNING' &&
+    gridRes.occupancyPercent < 20;
+
+  cases.push({
+    name: 'HB12_hardening_1px_thin_grid_rejected',
+    passed: gridOk,
+    details: {
+      violated: gridRes.violated,
+      occupancyPercent: gridRes.occupancyPercent,
+      activePixelCount: gridRes.activePixelCount
+    }
+  });
+
+  // 9. Hardening (H1d): Full-bleed textured/photographic image whose border differs from interior MUST PASS
+  const photoBuf = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    let o = y * W * 4;
+    for (let x = 0; x < W; x++) {
+      const isBorder = x < 8 || x >= W - 8 || y < 8 || y >= H - 8;
+      if (isBorder) {
+        // Distinct dark vignette/frame border
+        photoBuf[o] = 20;
+        photoBuf[o + 1] = 24;
+        photoBuf[o + 2] = 32;
+        photoBuf[o + 3] = 255;
+      } else {
+        // Rich multi-scale photographic/procedural texture across entire interior
+        const wave1 = Math.sin(x * 0.045) * Math.cos(y * 0.038);
+        const wave2 = Math.sin((x + y) * 0.09) * 0.5;
+        const checker = ((x >> 4) ^ (y >> 4)) & 1 ? 28 : -28;
+        photoBuf[o] = Math.max(0, Math.min(255, Math.round(110 + 55 * wave1 + checker)));
+        photoBuf[o + 1] = Math.max(0, Math.min(255, Math.round(125 + 50 * wave2 - checker * 0.5)));
+        photoBuf[o + 2] = Math.max(0, Math.min(255, Math.round(140 + 45 * (wave1 - wave2))));
+        photoBuf[o + 3] = 255;
+      }
+      o += 4;
+    }
+  }
+  const photoRes = evaluateHB12FrameFullness(photoBuf, W, H, { frameIndex: 540 });
+  const photoOk =
+    photoRes.violated === false &&
+    photoRes.severity === 'PASS' &&
+    photoRes.occupancyPercent >= 70;
+
+  cases.push({
+    name: 'HB12_hardening_full_bleed_textured_photo_passes',
+    passed: photoOk,
+    details: {
+      violated: photoRes.violated,
+      occupancyPercent: photoRes.occupancyPercent,
+      occupiedCellCount: photoRes.occupiedCellCount
     }
   });
 
@@ -715,44 +912,44 @@ function runTcHud03(): HudMotionGatesSummary['results']['tcHud03_HB18'] {
     }
   });
 
-  // 5. Adversarial 1080p 1-pixel subtle RGB delta (dr=1 every 10 frames -> meanAbsDiff=1.6e-7 > 0) -> MUST PASS
-  const subtleRgbMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
-  const subtleRgbScratch = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
-  let subtleRgbToggleChangedPixels = 0;
-  for (let f = 0; f < 35; f++) {
-    subtleRgbScratch[0] = Math.floor(f / 10) % 2 === 0 ? 11 : 12; // ±1 on single R channel
-    const m = subtleRgbMonitor.pushFrame(f, subtleRgbScratch, W, H);
-    if (f === 10 && m) {
-      subtleRgbToggleChangedPixels = m.changedPixelCount;
-    }
+  // 5. Hardening (H3): Adversarial 60-frame 1-LSB single-pixel blink evasion MUST BE CAUGHT as HB18 VIOLATION
+  const blinkEvasionMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
+  const blinkEvasionScratch = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
+  for (let f = 0; f < 60; f++) {
+    // Invisible 1-LSB toggle on pixel 0 every other frame (attempts to defeat dead-hold detector)
+    blinkEvasionScratch[0] = f % 2 === 0 ? 11 : 12;
+    blinkEvasionMonitor.pushFrame(f, blinkEvasionScratch, W, H);
   }
-  const subtleRgbRes = subtleRgbMonitor.getResult();
-  const subtleRgbOk =
-    subtleRgbRes.violated === false &&
-    subtleRgbRes.exitCode === EXIT_CODE_OK &&
-    subtleRgbRes.maxConsecutiveStaticFrames === 10 &&
-    subtleRgbToggleChangedPixels === 1;
+  const blinkEvasionRes = blinkEvasionMonitor.getResult();
+  const blinkEvasionOk =
+    blinkEvasionRes.violated === true &&
+    blinkEvasionRes.exitCode === EXIT_CODE_HB18_LIVING_HOLD_VIOLATION &&
+    blinkEvasionRes.maxConsecutiveStaticFrames === 60;
 
   cases.push({
-    name: 'HB18_adversarial_1080p_1px_subtle_rgb_delta_not_static',
-    passed: subtleRgbOk,
+    name: 'HB18_hardening_1lsb_single_pixel_blink_evasion_caught',
+    passed: blinkEvasionOk,
     details: {
-      violated: subtleRgbRes.violated,
-      exitCode: subtleRgbRes.exitCode,
-      maxConsecutiveStaticFrames: subtleRgbRes.maxConsecutiveStaticFrames,
-      toggleFrame10ChangedPixelCount: subtleRgbToggleChangedPixels
+      violated: blinkEvasionRes.violated,
+      exitCode: blinkEvasionRes.exitCode,
+      maxConsecutiveStaticFrames: blinkEvasionRes.maxConsecutiveStaticFrames
     }
   });
 
-  // 6. Adversarial 1080p 1-pixel alpha-only delta (da=255<->0 every 10 frames) -> MUST PASS
+  // 6. Hardening (H3): Real visible subtle alpha/RGB motion (4x4 = 16px indicator every 10 frames) -> MUST PASS
   const subtleAlphaMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
   const subtleAlphaScratch = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
   let subtleAlphaToggleChangedPixels = 0;
   for (let f = 0; f < 35; f++) {
-    subtleAlphaScratch[3] = Math.floor(f / 10) % 2 === 0 ? 255 : 0; // alpha-only toggle on 1 pixel
+    const alphaVal = Math.floor(f / 10) % 2 === 0 ? 255 : 0;
+    for (let py = 0; py < 4; py++) {
+      for (let px = 0; px < 4; px++) {
+        subtleAlphaScratch[(py * W + px) * 4 + 3] = alphaVal;
+      }
+    }
     const m = subtleAlphaMonitor.pushFrame(f, subtleAlphaScratch, W, H);
     if (f === 10 && m) {
-      subtleAlphaToggleChangedPixels = m.changedPixelCount;
+      subtleAlphaToggleChangedPixels = m.perceptualChangedPixelCount;
     }
   }
   const subtleAlphaRes = subtleAlphaMonitor.getResult();
@@ -760,16 +957,51 @@ function runTcHud03(): HudMotionGatesSummary['results']['tcHud03_HB18'] {
     subtleAlphaRes.violated === false &&
     subtleAlphaRes.exitCode === EXIT_CODE_OK &&
     subtleAlphaRes.maxConsecutiveStaticFrames === 10 &&
-    subtleAlphaToggleChangedPixels === 1;
+    subtleAlphaToggleChangedPixels === 16;
 
   cases.push({
-    name: 'HB18_adversarial_1080p_1px_alpha_only_delta_not_static',
+    name: 'HB18_adversarial_1080p_visible_4x4_alpha_delta_not_static',
     passed: subtleAlphaOk,
     details: {
       violated: subtleAlphaRes.violated,
       exitCode: subtleAlphaRes.exitCode,
       maxConsecutiveStaticFrames: subtleAlphaRes.maxConsecutiveStaticFrames,
-      toggleFrame10ChangedPixelCount: subtleAlphaToggleChangedPixels
+      toggleFrame10PerceptualChangedPixels: subtleAlphaToggleChangedPixels
+    }
+  });
+
+  // 7. Hardening (H3): frameIndex gap handling (subsampling frame pushes cannot evade dead-hold)
+  //    AND non-monotonic frameIndex throws
+  const gapMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
+  const gapScratch = createSolidRgbaBuffer(320, 180, 11, 12, 16, 255);
+  gapMonitor.pushFrame(0, gapScratch, 320, 180);
+  gapMonitor.pushFrame(15, gapScratch, 320, 180);
+  gapMonitor.pushFrame(29, gapScratch, 320, 180); // 0..29 inclusive = 30 consecutive static frames
+  const gapRes = gapMonitor.getResult();
+
+  let nonMonotonicRejected = false;
+  try {
+    gapMonitor.pushFrame(29, gapScratch, 320, 180); // duplicate frameIndex must throw
+  } catch {
+    nonMonotonicRejected = true;
+  }
+
+  const gapOk =
+    gapRes.violated === true &&
+    gapRes.exitCode === EXIT_CODE_HB18_LIVING_HOLD_VIOLATION &&
+    gapRes.maxConsecutiveStaticFrames === 30 &&
+    gapRes.frameGapCount === 2 &&
+    nonMonotonicRejected === true;
+
+  cases.push({
+    name: 'HB18_hardening_frameIndex_gap_and_monotonicity',
+    passed: gapOk,
+    details: {
+      violated: gapRes.violated,
+      maxConsecutiveStaticFrames: gapRes.maxConsecutiveStaticFrames,
+      frameGapCount: gapRes.frameGapCount,
+      maxFrameGap: gapRes.maxFrameGap,
+      nonMonotonicRejected
     }
   });
 

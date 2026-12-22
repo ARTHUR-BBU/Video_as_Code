@@ -186,6 +186,51 @@ export function evaluateHB17SpringOvershoot(input: HB17EvaluationInput): HB17Eva
     throw new Error(`[HB17] Trajectory requires at least 2 frames for layer "${layerId}"`);
   }
 
+  const recommendedFix: HB17RecommendedFix = {
+    damping: 20,
+    mass: 1
+  };
+  if (springConfig && Number.isFinite(springConfig.stiffness) && springConfig.stiffness > 0) {
+    const m = springConfig.mass ?? 1;
+    if (Number.isFinite(m) && m > 0) {
+      const cCrit = 2 * Math.sqrt(springConfig.stiffness * m);
+      recommendedFix.criticalDamping = +cCrit.toFixed(3);
+      if (Number.isFinite(springConfig.damping)) {
+        recommendedFix.dampingRatioCurrent = +(springConfig.damping / cCrit).toFixed(4);
+      }
+    }
+  }
+
+  // Reject NaN / Infinity trajectory samples or thresholds as an immediate BLOCKER violation
+  let firstNonFiniteFrame = -1;
+  for (let i = 0; i < positionsPx.length; i++) {
+    if (!Number.isFinite(positionsPx[i])) {
+      firstNonFiniteFrame = i;
+      break;
+    }
+  }
+  if (!Number.isFinite(targetPx) || !Number.isFinite(overshootThresholdPx) || firstNonFiniteFrame !== -1) {
+    const evaluationTimeMs = +(nowMs() - t0).toFixed(4);
+    return {
+      ruleId: 'HB17',
+      layerId,
+      violated: true,
+      severity: 'BLOCKER',
+      hudIndicatorColor: 'RED',
+      exportLocked: true,
+      message: 'HB17 违规：检测到非有限轨迹采样值（NaN/Infinity）',
+      peakOvershootPx: Infinity,
+      peakOvershootFrame: firstNonFiniteFrame,
+      overshootThresholdPx,
+      velocityReversalCount: 0,
+      firstReversalFrame: -1,
+      maxReverseVelocityPxPerFrame: 0,
+      recommendedFix,
+      evaluationTimeMs,
+      withinFrameBudget: evaluationTimeMs <= 16.0
+    };
+  }
+
   const startPx = positionsPx[0];
   let travelDir = Math.sign(targetPx - startPx);
 
@@ -239,25 +284,17 @@ export function evaluateHB17SpringOvershoot(input: HB17EvaluationInput): HB17Eva
     }
   }
 
-  // Violation requires crossing past target by > threshold AND exhibiting reverse rebound
+  // Violation triggers on any overshoot past target by > threshold on text layers
+  // (catches both oscillatory reverse-rebound overshoot AND monotonic hold-past-target overshoot)
   const isTextLayer = (input.layerType ?? 'text') === 'text';
-  const violated =
-    isTextLayer &&
-    peakOvershootPx > overshootThresholdPx &&
-    velocityReversalCount > 0;
-
-  const recommendedFix: HB17RecommendedFix = {
-    damping: 20,
-    mass: 1
-  };
-  if (springConfig && springConfig.stiffness > 0) {
-    const m = springConfig.mass ?? 1;
-    const cCrit = 2 * Math.sqrt(springConfig.stiffness * m);
-    recommendedFix.criticalDamping = +cCrit.toFixed(3);
-    recommendedFix.dampingRatioCurrent = +(springConfig.damping / cCrit).toFixed(4);
-  }
+  const violated = isTextLayer && peakOvershootPx > overshootThresholdPx;
 
   const evaluationTimeMs = +(nowMs() - t0).toFixed(4);
+  const message = !violated
+    ? 'HB17 合规：文本图层阻尼收敛无反向过冲'
+    : velocityReversalCount > 0
+      ? 'HB17 违规：检测到文本图层弹簧反向震颤'
+      : 'HB17 违规：检测到文本图层单调过冲越界';
 
   return {
     ruleId: 'HB17',
@@ -266,9 +303,7 @@ export function evaluateHB17SpringOvershoot(input: HB17EvaluationInput): HB17Eva
     severity: violated ? 'BLOCKER' : 'PASS',
     hudIndicatorColor: violated ? 'RED' : 'GREEN',
     exportLocked: violated,
-    message: violated
-      ? 'HB17 违规：检测到文本图层弹簧反向震颤'
-      : 'HB17 合规：文本图层阻尼收敛无反向过冲',
+    message,
     peakOvershootPx: +peakOvershootPx.toFixed(4),
     peakOvershootFrame,
     overshootThresholdPx,
@@ -372,13 +407,36 @@ function validateRgbaBuffer(rgba: Uint8ClampedArray, width: number, height: numb
 }
 
 /**
- * Estimates canvas background color by sampling the 4 edges of the real RGBA frame
- * and finding the quantized mode color (robust against single UI elements touching an edge).
+ * Fast allocation-free median of 5 numbers (6-7 compare-swaps).
  */
-function estimateBackgroundRgbFromBorder(rgba: Uint8ClampedArray, width: number, height: number): RgbColor {
+function median5(a: number, b: number, c: number, d: number, e: number): number {
+  let t: number;
+  if (a > b) { t = a; a = b; b = t; }
+  if (c > d) { t = c; c = d; d = t; }
+  if (a > c) { t = a; a = c; c = t; t = b; b = d; d = t; }
+  if (b > e) { t = b; b = e; e = t; }
+  if (b > c) { t = b; b = c; c = t; }
+  if (c > d) { t = c; c = d; d = t; }
+  if (b > c) { t = b; b = c; c = t; }
+  return c;
+}
+
+/**
+ * Estimates canvas background color by sampling the 4 edges of the real RGBA frame,
+ * finding the quantized mode color, and measuring what fraction of border pixels agree
+ * with that mode (distinguishes flat uniform borders from gradients / full-bleed photos).
+ */
+function estimateBackgroundRgbFromBorder(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  colorDeltaThreshold = 12
+): { rgb: RgbColor; modeFraction: number } {
   const counts = new Map<number, { count: number; rSum: number; gSum: number; bSum: number }>();
-  const stepX = Math.max(1, Math.floor(width / 64));
-  const stepY = Math.max(1, Math.floor(height / 36));
+  const sampledRgb: number[] = [];
+  // Use odd sampling steps (coprime to 2/4/8/10/16/20px grids) to prevent periodic grid aliasing
+  const stepX = Math.max(1, Math.floor(width / 64) | 1);
+  const stepY = Math.max(1, Math.floor(height / 36) | 1);
 
   const samplePixel = (x: number, y: number) => {
     const o = (y * width + x) * 4;
@@ -386,6 +444,7 @@ function estimateBackgroundRgbFromBorder(rgba: Uint8ClampedArray, width: number,
     const r = rgba[o];
     const g = rgba[o + 1];
     const b = rgba[o + 2];
+    sampledRgb.push(r, g, b);
     const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
     const entry = counts.get(key);
     if (entry) {
@@ -398,13 +457,25 @@ function estimateBackgroundRgbFromBorder(rgba: Uint8ClampedArray, width: number,
     }
   };
 
+  // Sample both outermost edges and a 2px-inset ring so 1px frame borders / 1px grids
+  // landing on x=0 or y=0 cannot invert the background mode estimate.
+  const insetX = width > 5 ? 2 : 0;
+  const insetY = height > 5 ? 2 : 0;
   for (let x = 0; x < width; x += stepX) {
     samplePixel(x, 0);
     samplePixel(x, height - 1);
+    if (insetY > 0) {
+      samplePixel(x, insetY);
+      samplePixel(x, height - 1 - insetY);
+    }
   }
   for (let y = 0; y < height; y += stepY) {
     samplePixel(0, y);
     samplePixel(width - 1, y);
+    if (insetX > 0) {
+      samplePixel(insetX, y);
+      samplePixel(width - 1 - insetX, y);
+    }
   }
 
   let best: { count: number; rSum: number; gSum: number; bSum: number } | null = null;
@@ -414,19 +485,45 @@ function estimateBackgroundRgbFromBorder(rgba: Uint8ClampedArray, width: number,
     }
   }
 
-  if (!best) {
-    return { r: 0, g: 0, b: 0 };
+  if (!best || sampledRgb.length === 0) {
+    return { rgb: { r: 0, g: 0, b: 0 }, modeFraction: 0 };
   }
-  return {
+
+  const rgb: RgbColor = {
     r: Math.round(best.rSum / best.count),
     g: Math.round(best.gSum / best.count),
     b: Math.round(best.bSum / best.count)
+  };
+
+  const totalBorderSamples = sampledRgb.length / 3;
+  const thresholdSum3 = colorDeltaThreshold * 3;
+  let agreeCount = 0;
+  for (let i = 0; i < sampledRgb.length; i += 3) {
+    const dr = Math.abs(sampledRgb[i] - rgb.r);
+    const dg = Math.abs(sampledRgb[i + 1] - rgb.g);
+    const db = Math.abs(sampledRgb[i + 2] - rgb.b);
+    if (dr + dg + db <= thresholdSum3) {
+      agreeCount++;
+    }
+  }
+
+  return {
+    rgb,
+    modeFraction: totalBorderSamples > 0 ? agreeCount / totalBorderSamples : 0
   };
 }
 
 /**
  * Computes real pixel-level visual fullness and Bento spatial grid occupancy
  * directly on a raw RGBA Uint8ClampedArray buffer.
+ *
+ * Robustness hardening (H1):
+ *  1. X-median structural texture/edge map (stride-4) eliminates 1px salt-and-pepper noise,
+ *     1px thin grids, and featureless smooth gradients while detecting real full-bleed
+ *     photographic/textured content regardless of border color.
+ *  2. 3x3 morphological coherence filter (>= 3 active 8-neighbors) on background-subtracted
+ *     foreground preserves exact pixel counts for >=2x2 UI shapes/icons/Bento cards while
+ *     rejecting isolated 1px noise speckles and 1px thin grid lines.
  */
 export function evaluateHB12FrameFullness(
   rgba: Uint8ClampedArray,
@@ -449,7 +546,10 @@ export function evaluateHB12FrameFullness(
     throw new Error(`[HB12] Invalid Bento grid dimensions: ${gridCols}x${gridRows}`);
   }
 
-  const bg = options.backgroundRgb ?? estimateBackgroundRgbFromBorder(rgba, width, height);
+  const borderInfo = options.backgroundRgb
+    ? { rgb: options.backgroundRgb, modeFraction: 1.0 }
+    : estimateBackgroundRgbFromBorder(rgba, width, height, colorDeltaThreshold);
+  const bg = borderInfo.rgb;
   const bgR = bg.r;
   const bgG = bg.g;
   const bgB = bg.b;
@@ -458,6 +558,8 @@ export function evaluateHB12FrameFullness(
   const totalCells = gridCols * gridRows;
   const cellActiveCounts = new Uint32Array(totalCells);
   const cellTotalCounts = new Uint32Array(totalCells);
+  const cellTextureCounts = new Uint32Array(totalCells);
+  const cellTextureTotals = new Uint32Array(totalCells);
 
   // Precompute x->col and y->row lookup tables for branch-free inner loop
   const xToCol = new Uint16Array(width);
@@ -480,24 +582,118 @@ export function evaluateHB12FrameFullness(
     }
   }
 
+  // Pass 1: Stride-subsampled 5-point X-median structural edge/texture map.
+  // Immune to:
+  //  - 1px isolated speckles (salt-and-pepper noise)
+  //  - 1px axis-aligned thin grids (horizontal/vertical lines & intersections)
+  //  - featureless smooth linear/diagonal/radial gradients (local step delta << 18)
+  let structuralEdgeCount = 0;
+  let textureSampledTotal = 0;
+  let textureMinX = width;
+  let textureMaxX = -1;
+  let textureMinY = height;
+  let textureMaxY = -1;
+
+  const stride = Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 60)));
+  if (width >= 3 && height >= 3) {
+    const sw = Math.floor((width - 3) / stride) + 1;
+    const sh = Math.floor((height - 3) / stride) + 1;
+    const medR = new Uint8Array(sw * sh);
+    const medG = new Uint8Array(sw * sh);
+    const medB = new Uint8Array(sw * sh);
+    const medA = new Uint8Array(sw * sh);
+
+    const rowStrideBytes = width * 4;
+    for (let gy = 0; gy < sh; gy++) {
+      const y = 1 + gy * stride;
+      const yOff = y * rowStrideBytes;
+      const yPrevOff = yOff - rowStrideBytes;
+      const yNextOff = yOff + rowStrideBytes;
+      const gRowBase = gy * sw;
+
+      for (let gx = 0; gx < sw; gx++) {
+        const x = 1 + gx * stride;
+        const x4 = x * 4;
+        const oC = yOff + x4;
+        const oTL = yPrevOff + x4 - 4;
+        const oTR = yPrevOff + x4 + 4;
+        const oBL = yNextOff + x4 - 4;
+        const oBR = yNextOff + x4 + 4;
+
+        const gi = gRowBase + gx;
+        medR[gi] = median5(rgba[oC], rgba[oTL], rgba[oTR], rgba[oBL], rgba[oBR]);
+        medG[gi] = median5(rgba[oC + 1], rgba[oTL + 1], rgba[oTR + 1], rgba[oBL + 1], rgba[oBR + 1]);
+        medB[gi] = median5(rgba[oC + 2], rgba[oTL + 2], rgba[oTR + 2], rgba[oBL + 2], rgba[oBR + 2]);
+        medA[gi] = median5(rgba[oC + 3], rgba[oTL + 3], rgba[oTR + 3], rgba[oBL + 3], rgba[oBR + 3]);
+      }
+    }
+
+    const TEXTURE_GRAD_SUM3_THRESHOLD = 18;
+    for (let gy = 0; gy < sh; gy++) {
+      const y = 1 + gy * stride;
+      const rowBaseCell = yToRow[y] * gridCols;
+      const gRowBase = gy * sw;
+
+      for (let gx = 0; gx < sw; gx++) {
+        const x = 1 + gx * stride;
+        const gi = gRowBase + gx;
+        const cellIdx = rowBaseCell + xToCol[x];
+        cellTextureTotals[cellIdx]++;
+        textureSampledTotal++;
+
+        if (medA[gi] <= alphaThreshold) continue;
+
+        let maxGradSum3 = 0;
+        if (gx + 1 < sw && medA[gi + 1] > alphaThreshold) {
+          const d =
+            Math.abs(medR[gi] - medR[gi + 1]) +
+            Math.abs(medG[gi] - medG[gi + 1]) +
+            Math.abs(medB[gi] - medB[gi + 1]);
+          if (d > maxGradSum3) maxGradSum3 = d;
+        }
+        if (gy + 1 < sh && medA[gi + sw] > alphaThreshold) {
+          const d =
+            Math.abs(medR[gi] - medR[gi + sw]) +
+            Math.abs(medG[gi] - medG[gi + sw]) +
+            Math.abs(medB[gi] - medB[gi + sw]);
+          if (d > maxGradSum3) maxGradSum3 = d;
+        }
+
+        if (maxGradSum3 >= TEXTURE_GRAD_SUM3_THRESHOLD) {
+          structuralEdgeCount++;
+          cellTextureCounts[cellIdx]++;
+          if (x < textureMinX) textureMinX = x;
+          if (x > textureMaxX) textureMaxX = x;
+          if (y < textureMinY) textureMinY = y;
+          if (y > textureMaxY) textureMaxY = y;
+        }
+      }
+    }
+  }
+
+  const hasStructuralEdges = structuralEdgeCount >= 16;
+  const useBgSubtraction =
+    (options.backgroundRgb !== undefined || borderInfo.modeFraction >= 0.55) && hasStructuralEdges;
+
   let activePixelCount = 0;
   let minX = width;
   let maxX = -1;
   let minY = height;
   let maxY = -1;
 
-  const canUseU32 = IS_LITTLE_ENDIAN && (rgba.byteOffset & 3) === 0;
-  if (canUseU32) {
-    const rgba32 = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
-    const bgPackedOpaque = ((255 << 24) | (bgB << 16) | (bgG << 8) | bgR) >>> 0;
+  if (useBgSubtraction) {
+    // Pass 2a: Build raw foreground mask against uniform canvas background
+    const totalPixels = width * height;
+    const rawMask = new Uint8Array(totalPixels);
+    let rawForegroundCount = 0;
 
-    for (let y = 0; y < height; y++) {
-      const rowBaseCell = yToRow[y] * gridCols;
-      const rowStart = y * width;
-      let rowHasActive = false;
+    const canUseU32 = IS_LITTLE_ENDIAN && (rgba.byteOffset & 3) === 0;
+    if (canUseU32) {
+      const rgba32 = new Uint32Array(rgba.buffer, rgba.byteOffset, totalPixels);
+      const bgPackedOpaque = ((255 << 24) | (bgB << 16) | (bgG << 8) | bgR) >>> 0;
 
-      for (let x = 0; x < width; x++) {
-        const p = rgba32[rowStart + x];
+      for (let i = 0; i < totalPixels; i++) {
+        const p = rgba32[i];
         if (p === bgPackedOpaque) continue;
 
         const a = (p >>> 24) & 0xff;
@@ -510,37 +706,64 @@ export function evaluateHB12FrameFullness(
           if (db < 0) db = -db;
 
           if (dr + dg + db > thresholdSum3) {
-            activePixelCount++;
-            cellActiveCounts[rowBaseCell + xToCol[x]]++;
-            rowHasActive = true;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
+            rawMask[i] = 1;
+            rawForegroundCount++;
           }
         }
       }
-
-      if (rowHasActive) {
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  } else {
-    for (let y = 0; y < height; y++) {
-      const rowBaseCell = yToRow[y] * gridCols;
-      let rowOffset = y * width * 4;
-      let rowHasActive = false;
-
-      for (let x = 0; x < width; x++) {
-        const a = rgba[rowOffset + 3];
+    } else {
+      for (let i = 0, o = 0; i < totalPixels; i++, o += 4) {
+        const a = rgba[o + 3];
         if (a > alphaThreshold) {
-          let dr = rgba[rowOffset] - bgR;
+          let dr = rgba[o] - bgR;
           if (dr < 0) dr = -dr;
-          let dg = rgba[rowOffset + 1] - bgG;
+          let dg = rgba[o + 1] - bgG;
           if (dg < 0) dg = -dg;
-          let db = rgba[rowOffset + 2] - bgB;
+          let db = rgba[o + 2] - bgB;
           if (db < 0) db = -db;
 
           if (dr + dg + db > thresholdSum3) {
+            rawMask[i] = 1;
+            rawForegroundCount++;
+          }
+        }
+      }
+    }
+
+    // Pass 2b: 3x3 morphological coherence filter (>= 3 active 8-neighbors).
+    // Preserves 100% of >=2x2 solid blocks (including corners of 100x100 icons & Bento cards)
+    // while rejecting 1px isolated salt-and-pepper noise and 1px thin grid lines.
+    if (rawForegroundCount > 0) {
+      for (let y = 0; y < height; y++) {
+        const rowStart = y * width;
+        const rowBaseCell = yToRow[y] * gridCols;
+        const hasUp = y > 0;
+        const hasDown = y + 1 < height;
+        let rowHasActive = false;
+
+        for (let x = 0; x < width; x++) {
+          const idx = rowStart + x;
+          if (rawMask[idx] === 0) continue;
+
+          const hasLeft = x > 0;
+          const hasRight = x + 1 < width;
+          let neighbors = 0;
+          if (hasUp) {
+            const up = idx - width;
+            if (hasLeft) neighbors += rawMask[up - 1];
+            neighbors += rawMask[up];
+            if (hasRight) neighbors += rawMask[up + 1];
+          }
+          if (hasLeft) neighbors += rawMask[idx - 1];
+          if (hasRight) neighbors += rawMask[idx + 1];
+          if (hasDown) {
+            const down = idx + width;
+            if (hasLeft) neighbors += rawMask[down - 1];
+            neighbors += rawMask[down];
+            if (hasRight) neighbors += rawMask[down + 1];
+          }
+
+          if (neighbors >= 3) {
             activePixelCount++;
             cellActiveCounts[rowBaseCell + xToCol[x]]++;
             rowHasActive = true;
@@ -548,21 +771,34 @@ export function evaluateHB12FrameFullness(
             if (x > maxX) maxX = x;
           }
         }
-        rowOffset += 4;
-      }
 
-      if (rowHasActive) {
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+        if (rowHasActive) {
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
       }
     }
+  } else if (hasStructuralEdges && textureSampledTotal > 0) {
+    // Full-bleed / non-uniform border frame with real photographic/textured structure
+    activePixelCount = Math.round((structuralEdgeCount / textureSampledTotal) * (width * height));
+    minX = textureMinX;
+    maxX = textureMaxX;
+    minY = textureMinY;
+    maxY = textureMaxY;
   }
 
   let occupiedCellCount = 0;
   for (let i = 0; i < totalCells; i++) {
-    const cellTotal = cellTotalCounts[i];
-    if (cellTotal > 0 && cellActiveCounts[i] / cellTotal >= cellMinFillRatio) {
-      occupiedCellCount++;
+    if (useBgSubtraction) {
+      const cellTotal = cellTotalCounts[i];
+      if (cellTotal > 0 && cellActiveCounts[i] / cellTotal >= cellMinFillRatio) {
+        occupiedCellCount++;
+      }
+    } else if (hasStructuralEdges) {
+      const texTotal = cellTextureTotals[i];
+      if (texTotal > 0 && cellTextureCounts[i] / texTotal >= cellMinFillRatio) {
+        occupiedCellCount++;
+      }
     }
   }
 
@@ -683,8 +919,10 @@ export function evaluateHB12WindowFullness(
 export interface FrameDeltaMetric {
   fromFrame: number;
   toFrame: number;
+  frameStep: number;
   meanAbsDiff: number;
   changedPixelCount: number;
+  perceptualChangedPixelCount: number;
   changedPixelRatio: number;
   hashIdentical: boolean;
   isStaticTransition: boolean;
@@ -702,15 +940,27 @@ export interface HB18Options {
   maxAllowedStaticFrames?: number;
   /**
    * Mean absolute per-channel diff threshold below which a transition is treated as static.
-   * Default: 0 (strict pixel-exact identity across both RGB and alpha channels: changedPixelCount === 0).
-   * Pass > 0 only when evaluating lossy/noisy decoded video frames.
+   * Default: 0 (uses perceptual pixel-change detection via `minChannelDelta` & `minChangedPixels`).
+   * Pass > 0 only when evaluating lossy/noisy decoded video frames via meanAbsDiff.
    */
   staticDiffThreshold?: number;
+  /**
+   * Minimum per-channel RGBA delta for a pixel to count as perceptually changed (default: 2).
+   * Ignores invisible 1-LSB dithering / single-bit toggle noise.
+   */
+  minChannelDelta?: number;
+  /**
+   * Minimum number of perceptually changed pixels required to break a static hold (default: 4).
+   * Defends against 1-pixel invisible blink evasion while preserving real subtle motion.
+   */
+  minChangedPixels?: number;
 }
 
 export interface HB18EvaluationResult {
   ruleId: 'HB18';
   totalFramesEvaluated: number;
+  frameGapCount: number;
+  maxFrameGap: number;
   violated: boolean;
   severity: AlertSeverity;
   hudIndicatorColor: HudIndicatorColor;
@@ -756,20 +1006,28 @@ export function computeRgbaFrameHash(rgba: Uint8ClampedArray): string {
 }
 
 /**
- * Computes exact pixel-to-pixel mean absolute RGB difference between two RGBA frames.
+ * Computes exact pixel-to-pixel mean absolute RGB difference and perceptual pixel change count
+ * between two RGBA frames.
  */
 export function computeConsecutiveFrameDelta(
   prevRgba: Uint8ClampedArray,
   currRgba: Uint8ClampedArray,
   width: number,
-  height: number
-): { meanAbsDiff: number; changedPixelCount: number; changedPixelRatio: number } {
+  height: number,
+  minChannelDelta = 2
+): {
+  meanAbsDiff: number;
+  changedPixelCount: number;
+  perceptualChangedPixelCount: number;
+  changedPixelRatio: number;
+} {
   validateRgbaBuffer(prevRgba, width, height, 'HB18-PREV');
   validateRgbaBuffer(currRgba, width, height, 'HB18-CURR');
 
   const totalPixels = width * height;
   let sumDiff3 = 0;
   let changedPixelCount = 0;
+  let perceptualChangedPixelCount = 0;
 
   const canUseU32 =
     IS_LITTLE_ENDIAN &&
@@ -791,13 +1049,19 @@ export function computeConsecutiveFrameDelta(
       if (dg < 0) dg = -dg;
       let db = ((p >>> 16) & 0xff) - ((c >>> 16) & 0xff);
       if (db < 0) db = -db;
+      let da = ((p >>> 24) & 0xff) - ((c >>> 24) & 0xff);
+      if (da < 0) da = -da;
 
       const d3 = dr + dg + db;
       if (d3 > 0) {
         sumDiff3 += d3;
         changedPixelCount++;
-      } else if (((p >>> 24) & 0xff) !== ((c >>> 24) & 0xff)) {
+      } else if (da > 0) {
         changedPixelCount++;
+      }
+
+      if (dr >= minChannelDelta || dg >= minChannelDelta || db >= minChannelDelta || da >= minChannelDelta) {
+        perceptualChangedPixelCount++;
       }
     }
   } else {
@@ -809,13 +1073,19 @@ export function computeConsecutiveFrameDelta(
       if (dg < 0) dg = -dg;
       let db = prevRgba[o + 2] - currRgba[o + 2];
       if (db < 0) db = -db;
+      let da = prevRgba[o + 3] - currRgba[o + 3];
+      if (da < 0) da = -da;
 
       const d3 = dr + dg + db;
       if (d3 > 0) {
         sumDiff3 += d3;
         changedPixelCount++;
-      } else if (prevRgba[o + 3] !== currRgba[o + 3]) {
+      } else if (da > 0) {
         changedPixelCount++;
+      }
+
+      if (dr >= minChannelDelta || dg >= minChannelDelta || db >= minChannelDelta || da >= minChannelDelta) {
+        perceptualChangedPixelCount++;
       }
     }
   }
@@ -823,6 +1093,7 @@ export function computeConsecutiveFrameDelta(
   return {
     meanAbsDiff: totalPixels > 0 ? sumDiff3 / (3 * totalPixels) : 0,
     changedPixelCount,
+    perceptualChangedPixelCount,
     changedPixelRatio: totalPixels > 0 ? changedPixelCount / totalPixels : 0
   };
 }
@@ -832,14 +1103,18 @@ export function computeConsecutiveFrameDelta(
  * Avoids holding all video frames in RAM by retaining only the previous frame buffer.
  *
  * Frame-run counting contract:
- *  - A run of N identical consecutive frames [F_a .. F_{a+N-1}] has consecutiveStaticFrames = N.
+ *  - Enforces strict monotonically increasing integer `frameIndex` (rejects duplicates / backwards jumps).
+ *  - Accounts for `frameIndex` gaps: a static transition across `frameStep = frameIndex - prevFrameIndex`
+ *    advances `currentStaticRun` by `frameStep` (so subsampling/skipping pushes cannot evade dead-holds).
+ *  - Ignores sub-perceptual 1-LSB / single-pixel blinking (`minChannelDelta = 2`, `minChangedPixels = 4`).
  *  - 29 identical consecutive frames -> maxConsecutiveStaticFrames = 29 (< 30) -> PASS.
  *  - 30 identical consecutive frames -> maxConsecutiveStaticFrames = 30 (>= 30) -> VIOLATION.
- *  - 60 identical consecutive frames -> maxConsecutiveStaticFrames = 60 (>= 30) -> VIOLATION.
  */
 export class HB18StaticHoldMonitor {
   private readonly thresholdStaticFrames: number;
   private readonly staticDiffThreshold: number;
+  private readonly minChannelDelta: number;
+  private readonly minChangedPixels: number;
   private prevRgba: Uint8ClampedArray | null = null;
   private prevHash: string | null = null;
   private prevFrameIndex = -1;
@@ -847,6 +1122,8 @@ export class HB18StaticHoldMonitor {
   private height = 0;
 
   private totalFrames = 0;
+  private frameGapCount = 0;
+  private maxFrameGap = 0;
   private currentStaticRun = 0;
   private currentRunStartFrame = -1;
   private currentRunMaxDiff = 0;
@@ -860,11 +1137,19 @@ export class HB18StaticHoldMonitor {
   constructor(options: HB18Options = {}) {
     this.thresholdStaticFrames = options.maxAllowedStaticFrames ?? 30;
     this.staticDiffThreshold = options.staticDiffThreshold ?? 0;
+    this.minChannelDelta = options.minChannelDelta ?? 2;
+    this.minChangedPixels = options.minChangedPixels ?? 4;
     if (!Number.isInteger(this.thresholdStaticFrames) || this.thresholdStaticFrames < 2) {
       throw new Error(`[HB18] Invalid maxAllowedStaticFrames: ${this.thresholdStaticFrames}`);
     }
     if (!Number.isFinite(this.staticDiffThreshold) || this.staticDiffThreshold < 0) {
       throw new Error(`[HB18] Invalid staticDiffThreshold: ${this.staticDiffThreshold}`);
+    }
+    if (!Number.isInteger(this.minChannelDelta) || this.minChannelDelta < 1) {
+      throw new Error(`[HB18] Invalid minChannelDelta: ${this.minChannelDelta}`);
+    }
+    if (!Number.isInteger(this.minChangedPixels) || this.minChangedPixels < 1) {
+      throw new Error(`[HB18] Invalid minChangedPixels: ${this.minChangedPixels}`);
     }
   }
 
@@ -875,6 +1160,8 @@ export class HB18StaticHoldMonitor {
     this.width = 0;
     this.height = 0;
     this.totalFrames = 0;
+    this.frameGapCount = 0;
+    this.maxFrameGap = 0;
     this.currentStaticRun = 0;
     this.currentRunStartFrame = -1;
     this.currentRunMaxDiff = 0;
@@ -897,14 +1184,24 @@ export class HB18StaticHoldMonitor {
     height: number
   ): FrameDeltaMetric | null {
     validateRgbaBuffer(rgba, width, height, 'HB18');
+    if (!Number.isInteger(frameIndex) || frameIndex < 0) {
+      throw new Error(`[HB18] Invalid frameIndex: ${frameIndex} (expected non-negative integer)`);
+    }
     if (this.totalFrames === 0) {
       this.startedAtMs = nowMs();
       this.width = width;
       this.height = height;
-    } else if (width !== this.width || height !== this.height) {
-      throw new Error(
-        `[HB18] Frame dimensions changed mid-stream: expected ${this.width}x${this.height}, got ${width}x${height}`
-      );
+    } else {
+      if (width !== this.width || height !== this.height) {
+        throw new Error(
+          `[HB18] Frame dimensions changed mid-stream: expected ${this.width}x${this.height}, got ${width}x${height}`
+        );
+      }
+      if (frameIndex <= this.prevFrameIndex) {
+        throw new Error(
+          `[HB18] Non-monotonic frameIndex: got ${frameIndex} after ${this.prevFrameIndex}`
+        );
+      }
     }
 
     const currHash = computeRgbaFrameHash(rgba);
@@ -922,18 +1219,31 @@ export class HB18StaticHoldMonitor {
       return null;
     }
 
+    const frameStep = frameIndex - this.prevFrameIndex;
+    if (frameStep > 1) {
+      this.frameGapCount++;
+      const gap = frameStep - 1;
+      if (gap > this.maxFrameGap) this.maxFrameGap = gap;
+    }
+
     const hashIdentical = currHash === this.prevHash;
-    const delta = computeConsecutiveFrameDelta(this.prevRgba, rgba, width, height);
+    const delta = computeConsecutiveFrameDelta(
+      this.prevRgba,
+      rgba,
+      width,
+      height,
+      this.minChannelDelta
+    );
     const isStaticTransition =
       this.staticDiffThreshold === 0
-        ? delta.changedPixelCount === 0
+        ? delta.perceptualChangedPixelCount < this.minChangedPixels
         : delta.meanAbsDiff <= this.staticDiffThreshold;
 
     this.sumTransitionDiff += delta.meanAbsDiff;
     this.transitionCount++;
 
     if (isStaticTransition) {
-      this.currentStaticRun++;
+      this.currentStaticRun += frameStep;
       if (delta.meanAbsDiff > this.currentRunMaxDiff) {
         this.currentRunMaxDiff = delta.meanAbsDiff;
       }
@@ -966,8 +1276,10 @@ export class HB18StaticHoldMonitor {
     const metric: FrameDeltaMetric = {
       fromFrame: this.prevFrameIndex,
       toFrame: frameIndex,
+      frameStep,
       meanAbsDiff: +delta.meanAbsDiff.toFixed(6),
       changedPixelCount: delta.changedPixelCount,
+      perceptualChangedPixelCount: delta.perceptualChangedPixelCount,
       changedPixelRatio: +delta.changedPixelRatio.toFixed(6),
       hashIdentical,
       isStaticTransition
@@ -989,6 +1301,8 @@ export class HB18StaticHoldMonitor {
     return {
       ruleId: 'HB18',
       totalFramesEvaluated: this.totalFrames,
+      frameGapCount: this.frameGapCount,
+      maxFrameGap: this.maxFrameGap,
       violated,
       severity: violated ? 'BLOCKER' : 'PASS',
       hudIndicatorColor: violated ? 'RED' : 'GREEN',

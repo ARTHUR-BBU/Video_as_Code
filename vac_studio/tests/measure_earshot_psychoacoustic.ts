@@ -46,10 +46,14 @@ export interface EarshotEvaluationReport {
   rampMonotonicDecrease: boolean;
   rampSubWindowAttenuationsDb: number[];
   notchFloorAttenuationDb: number;
+  masterNotchFloorAttenuationDb: number;
   releaseImmediateRiseDb: number;
   postRecoveryDeltaDb: number;
   globalPumpingMaxDevDb: number;
   globalPumpingRmsDevDb: number;
+  bedTransientMaxDevDb: number;
+  masterPumpingMaxDevDb: number;
+  masterTransientMaxDevDb: number;
   hasGlobalSidechainPumping: boolean;
   bedBaselineLufs: number;
   masterIntegratedLufs: number;
@@ -61,6 +65,16 @@ export interface NegativeControlResult {
   description: string;
   rejectedAsExpected: boolean;
   rejectionReasons: string[];
+}
+
+export interface EbuTech3341CaseResult {
+  caseId: string;
+  description: string;
+  expectedLufs: number | '-Infinity';
+  measuredLufs: number | '-Infinity';
+  errorLu: number;
+  toleranceLu: number;
+  passed: boolean;
 }
 
 export interface EarshotPsychoacousticSummary {
@@ -87,6 +101,7 @@ export interface EarshotPsychoacousticSummary {
     measuredLufs: number;
     errorLu: number;
     passed: boolean;
+    ebuTech3341Cases: EbuTech3341CaseResult[];
   };
   positiveControl: EarshotEvaluationReport;
   negativeControls: NegativeControlResult[];
@@ -220,11 +235,23 @@ export function evaluateEarshotMixPcm(
   }
 
   // Full Stop-Down Notch floor attenuation in [4.72s, 5.00s] (frames 283..300)
+  // Strictly symmetric tolerance: |attenuation - expectedDepthDb| <= 0.25 dB
   const notchFloorAttenuationDb =
     measureRmsDb(bedBaseline, s(4.72), s(5.0)) - measureRmsDb(bedDucked, s(4.72), s(5.0));
   if (Math.abs(notchFloorAttenuationDb - expectedDepthDb) > 0.25) {
     reasons.push(
-      `Stop-Down Notch floor attenuation mismatch: measured=${notchFloorAttenuationDb.toFixed(3)} dB, expected=${expectedDepthDb.toFixed(2)} dB (±0.25 dB)`
+      `Stop-Down Notch floor attenuation mismatch (bedDucked): measured=${notchFloorAttenuationDb.toFixed(3)} dB, expected=${expectedDepthDb.toFixed(2)} dB (±0.25 dB symmetric)`
+    );
+  }
+
+  // Also verify Stop-Down Notch floor directly on masterMix in [4.72s, 4.95s] (before SFX onset at 4.967s)
+  const masterNotchFloorAttenuationDb =
+    measureRmsDb(bedBaseline, s(4.72), s(4.95)) +
+    mix.masterCalibrationGainDb -
+    measureRmsDb(masterMix, s(4.72), s(4.95));
+  if (Math.abs(masterNotchFloorAttenuationDb - expectedDepthDb) > 0.25) {
+    reasons.push(
+      `Stop-Down Notch floor attenuation mismatch (masterMix): measured=${masterNotchFloorAttenuationDb.toFixed(3)} dB, expected=${expectedDepthDb.toFixed(2)} dB (±0.25 dB symmetric)`
     );
   }
 
@@ -245,19 +272,41 @@ export function evaluateEarshotMixPcm(
     );
   }
 
-  // 4. Zero global sidechain pumping (HB19) outside local notch [4.50s, 5.15s]
-  const pumping = measureGlobalSidechainPumping(
+  // 4. Zero global sidechain pumping & zero transient dropouts (HB19) on BOTH bedDucked AND masterMix
+  const bedPumping = measureGlobalSidechainPumping(
     bedDucked,
     bedBaseline,
     sampleRate,
     [{ startSec: 4.5, endSec: 5.15 }],
-    0.25
+    0.25,
+    0.0,
+    5.0
   );
-  if (pumping.hasGlobalSidechainPumping) {
+  if (bedPumping.hasGlobalSidechainPumping) {
     reasons.push(
-      `HB19 Global sidechain pumping detected outside notch: maxDev=${pumping.maxAbsDeviationDb.toFixed(3)} dB`
+      `HB19 Global pumping/dropout detected on bedDucked: maxDev=${bedPumping.maxAbsDeviationDb.toFixed(3)} dB (coarse=${bedPumping.coarseMaxAbsDeviationDb.toFixed(3)} dB, 5ms=${bedPumping.transientMaxAbsDeviationDb.toFixed(3)} dB)`
     );
   }
+
+  // Exclude [4.50s, 5.40s] for masterMix to cover the local notch plus full 350ms SFX tail
+  const masterPumping = measureGlobalSidechainPumping(
+    masterMix,
+    bedBaseline,
+    sampleRate,
+    [{ startSec: 4.5, endSec: 5.4 }],
+    0.25,
+    mix.masterCalibrationGainDb,
+    5.0
+  );
+  if (masterPumping.hasGlobalSidechainPumping) {
+    reasons.push(
+      `HB19 Global pumping/dropout detected on masterMix: maxDev=${masterPumping.maxAbsDeviationDb.toFixed(3)} dB (coarse=${masterPumping.coarseMaxAbsDeviationDb.toFixed(3)} dB, 5ms=${masterPumping.transientMaxAbsDeviationDb.toFixed(3)} dB)`
+    );
+  }
+
+  const combinedMaxDevDb = Math.max(bedPumping.maxAbsDeviationDb, masterPumping.maxAbsDeviationDb);
+  const combinedHasPumping =
+    bedPumping.hasGlobalSidechainPumping || masterPumping.hasGlobalSidechainPumping;
 
   // 5. ITU-R BS.1770-4 Integrated Loudness (-14.0 LUFS)
   const bedLufs = measureItuBs1770Loudness(bedBaseline, sampleRate);
@@ -289,11 +338,15 @@ export function evaluateEarshotMixPcm(
     rampMonotonicDecrease,
     rampSubWindowAttenuationsDb,
     notchFloorAttenuationDb: +notchFloorAttenuationDb.toFixed(4),
+    masterNotchFloorAttenuationDb: +masterNotchFloorAttenuationDb.toFixed(4),
     releaseImmediateRiseDb: +releaseImmediateRiseDb.toFixed(4),
     postRecoveryDeltaDb: +postRecoveryDeltaDb.toFixed(5),
-    globalPumpingMaxDevDb: +pumping.maxAbsDeviationDb.toFixed(5),
-    globalPumpingRmsDevDb: +pumping.rmsDeviationDb.toFixed(5),
-    hasGlobalSidechainPumping: pumping.hasGlobalSidechainPumping,
+    globalPumpingMaxDevDb: +combinedMaxDevDb.toFixed(5),
+    globalPumpingRmsDevDb: +Math.max(bedPumping.rmsDeviationDb, masterPumping.rmsDeviationDb).toFixed(5),
+    bedTransientMaxDevDb: +bedPumping.transientMaxAbsDeviationDb.toFixed(5),
+    masterPumpingMaxDevDb: +masterPumping.maxAbsDeviationDb.toFixed(5),
+    masterTransientMaxDevDb: +masterPumping.transientMaxAbsDeviationDb.toFixed(5),
+    hasGlobalSidechainPumping: combinedHasPumping,
     bedBaselineLufs: +bedLufs.integratedLufs.toFixed(4),
     masterIntegratedLufs: +masterLufs.integratedLufs.toFixed(4),
     masterSamplePeakDbfs: +masterLufs.samplePeakDbfs.toFixed(4),
@@ -301,9 +354,36 @@ export function evaluateEarshotMixPcm(
 }
 
 /**
+ * Generates a piecewise stereo 1000 Hz sine signal for EBU Tech 3341 reference test cases.
+ * For a stereo 1000 Hz sine of equal peak amplitude A in L and R, ITU-R BS.1770-4 loudness
+ * equals 20*log10(A) LUFS (since K-weighting at 1 kHz cancels -0.691 dB and L+R sum doubles power).
+ */
+function buildStereoEbuSineSegments(
+  segments: Array<{ durationSec: number; lufs: number }>,
+  sampleRate: number,
+  freqHz = 1000.0
+): Float32Array[] {
+  const totalSamples = segments.reduce((acc, seg) => acc + Math.round(seg.durationSec * sampleRate), 0);
+  const left = new Float32Array(totalSamples);
+  const right = new Float32Array(totalSamples);
+  const twoPi = 2 * Math.PI;
+
+  let cursor = 0;
+  for (const seg of segments) {
+    const n = Math.round(seg.durationSec * sampleRate);
+    const amp = dbToLinear(seg.lufs);
+    for (let i = 0; i < n && cursor < totalSamples; i++, cursor++) {
+      const v = amp * Math.sin((twoPi * freqHz * cursor) / sampleRate);
+      left[cursor] = v;
+      right[cursor] = v;
+    }
+  }
+  return [left, right];
+}
+
+/**
  * Analytical calibration check for the ITU-R BS.1770-4 meter using a 997 Hz sine wave
- * (per EBU Tech 3341 / ITU-R BS.1770-4 reference test signal: a 0 dBFS peak 997 Hz mono sine
- * has exact theoretical loudness of -3.01 LUFS ± 0.10 LU).
+ * plus EBU Tech 3341 Cases 1, 2, 3, 4, 5 and absolute-gate silence verification.
  */
 function runItuBs1770CalibrationCheck(sampleRate: number) {
   const durationSec = 4.0;
@@ -317,12 +397,139 @@ function runItuBs1770CalibrationCheck(sampleRate: number) {
   const report = measureItuBs1770Loudness(sine, sampleRate);
   const expectedLufs = -3.0103;
   const errorLu = Math.abs(report.integratedLufs - expectedLufs);
+
+  const ebuTech3341Cases: EbuTech3341CaseResult[] = [];
+
+  // EBU Tech 3341 Case 1: 1 kHz stereo sine @ -23.0 LUFS
+  const c1Report = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments([{ durationSec: 5.0, lufs: -23.0 }], sampleRate),
+    sampleRate
+  );
+  const c1Err = Math.abs(c1Report.integratedLufs - -23.0);
+  ebuTech3341Cases.push({
+    caseId: 'EBU-3341-CASE-1',
+    description: '1 kHz stereo sine @ -23.0 dBFS peak (5s)',
+    expectedLufs: -23.0,
+    measuredLufs: +c1Report.integratedLufs.toFixed(4),
+    errorLu: +c1Err.toFixed(4),
+    toleranceLu: 0.1,
+    passed: c1Err <= 0.1,
+  });
+
+  // EBU Tech 3341 Case 2: 1 kHz stereo sine @ -33.0 LUFS
+  const c2Report = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments([{ durationSec: 5.0, lufs: -33.0 }], sampleRate),
+    sampleRate
+  );
+  const c2Err = Math.abs(c2Report.integratedLufs - -33.0);
+  ebuTech3341Cases.push({
+    caseId: 'EBU-3341-CASE-2',
+    description: '1 kHz stereo sine @ -33.0 dBFS peak (5s)',
+    expectedLufs: -33.0,
+    measuredLufs: +c2Report.integratedLufs.toFixed(4),
+    errorLu: +c2Err.toFixed(4),
+    toleranceLu: 0.1,
+    passed: c2Err <= 0.1,
+  });
+
+  // EBU Tech 3341 Case 3: Relative gating test (10s @ -36 + 60s @ -23 + 10s @ -36 -> -23.0 LUFS)
+  const c3Report = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments(
+      [
+        { durationSec: 10.0, lufs: -36.0 },
+        { durationSec: 60.0, lufs: -23.0 },
+        { durationSec: 10.0, lufs: -36.0 },
+      ],
+      sampleRate
+    ),
+    sampleRate
+  );
+  const c3Err = Math.abs(c3Report.integratedLufs - -23.0);
+  ebuTech3341Cases.push({
+    caseId: 'EBU-3341-CASE-3',
+    description: 'Relative gate: 10s@-36 + 60s@-23 + 10s@-36 -> -23.0 LUFS',
+    expectedLufs: -23.0,
+    measuredLufs: +c3Report.integratedLufs.toFixed(4),
+    errorLu: +c3Err.toFixed(4),
+    toleranceLu: 0.1,
+    passed: c3Err <= 0.1,
+  });
+
+  // EBU Tech 3341 Case 4: Absolute + Relative gating (10s@-72 + 10s@-36 + 60s@-23 + 10s@-36 + 10s@-72 -> -23.0 LUFS)
+  // -72 LUFS blocks are rejected by the -70 LKFS absolute gate; -36 LUFS blocks are rejected by the -10 LU relative gate
+  const c4Report = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments(
+      [
+        { durationSec: 10.0, lufs: -72.0 },
+        { durationSec: 10.0, lufs: -36.0 },
+        { durationSec: 60.0, lufs: -23.0 },
+        { durationSec: 10.0, lufs: -36.0 },
+        { durationSec: 10.0, lufs: -72.0 },
+      ],
+      sampleRate
+    ),
+    sampleRate
+  );
+  const c4Err = Math.abs(c4Report.integratedLufs - -23.0);
+  ebuTech3341Cases.push({
+    caseId: 'EBU-3341-CASE-4',
+    description: 'Abs+Rel gate: 10s@-72 + 10s@-36 + 60s@-23 + 10s@-36 + 10s@-72 -> -23.0 LUFS',
+    expectedLufs: -23.0,
+    measuredLufs: +c4Report.integratedLufs.toFixed(4),
+    errorLu: +c4Err.toFixed(4),
+    toleranceLu: 0.1,
+    passed: c4Err <= 0.1,
+  });
+
+  // EBU Tech 3341 Case 5: Two-level dynamic mix (20s@-26 + 20s@-20 + 20s@-26 -> -23.0 LUFS)
+  // Both -26 and -20 pass the -10 LU relative gate; 10*log10((2*10^-2.6 + 10^-2.0)/3) = -23.003 LUFS
+  const c5Report = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments(
+      [
+        { durationSec: 20.0, lufs: -26.0 },
+        { durationSec: 20.0, lufs: -20.0 },
+        { durationSec: 20.0, lufs: -26.0 },
+      ],
+      sampleRate
+    ),
+    sampleRate
+  );
+  const c5Err = Math.abs(c5Report.integratedLufs - -23.0);
+  ebuTech3341Cases.push({
+    caseId: 'EBU-3341-CASE-5',
+    description: 'Two-level mix: 20s@-26 + 20s@-20 + 20s@-26 -> -23.0 LUFS',
+    expectedLufs: -23.0,
+    measuredLufs: +c5Report.integratedLufs.toFixed(4),
+    errorLu: +c5Err.toFixed(4),
+    toleranceLu: 0.1,
+    passed: c5Err <= 0.1,
+  });
+
+  // Absolute gate floor: below -70 LKFS (-72 LUFS) MUST return -Infinity
+  const cAbsReport = measureItuBs1770Loudness(
+    buildStereoEbuSineSegments([{ durationSec: 4.0, lufs: -72.0 }], sampleRate),
+    sampleRate
+  );
+  ebuTech3341Cases.push({
+    caseId: 'BS1770-ABS-GATE-FLOOR',
+    description: '1 kHz stereo sine @ -72.0 LUFS (< -70 LKFS absolute gate -> -Infinity)',
+    expectedLufs: '-Infinity',
+    measuredLufs: Number.isFinite(cAbsReport.integratedLufs)
+      ? +cAbsReport.integratedLufs.toFixed(4)
+      : '-Infinity',
+    errorLu: 0,
+    toleranceLu: 0,
+    passed: cAbsReport.integratedLufs === -Infinity && cAbsReport.gatingBlocksRetained === 0,
+  });
+
+  const allEbuPassed = ebuTech3341Cases.every((c) => c.passed);
   return {
-    referenceSignal: '997 Hz 0 dBFS peak mono sine (4.0s, EBU Tech 3341)',
+    referenceSignal: '997 Hz 0 dBFS peak mono sine (4.0s) + EBU Tech 3341 Cases 1/2/3/4/5 & AbsGate',
     expectedLufs,
     measuredLufs: +report.integratedLufs.toFixed(4),
     errorLu: +errorLu.toFixed(4),
-    passed: errorLu <= 0.1,
+    passed: errorLu <= 0.1 && allEbuPassed,
+    ebuTech3341Cases,
   };
 }
 
@@ -472,6 +679,85 @@ export async function runEarshotPsychoacousticSuite(): Promise<EarshotPsychoacou
     description: 'Over-drive master mix by +4.0 dB (-10.0 LUFS instead of -14.0 LUFS)',
     rejectedAsExpected: !negHotLufsEval.passed,
     rejectionReasons: negHotLufsEval.reasons,
+  });
+
+  // NEG-06 (E2): Short 5ms -12 dB transient dropout outside local notch on bedDucked
+  const dropoutBed = new Float32Array(positiveMix.bedDucked);
+  const dropStart = Math.round(2.0 * SAMPLE_RATE);
+  const dropLen = Math.round(0.005 * SAMPLE_RATE); // 5ms
+  const dropGain = dbToLinear(-12.0);
+  for (let i = dropStart; i < dropStart + dropLen && i < dropoutBed.length; i++) {
+    dropoutBed[i] *= dropGain;
+  }
+  const negDropoutEval = evaluateEarshotMixPcm(
+    { ...positiveMix, bedDucked: dropoutBed },
+    sfxTemplate
+  );
+  negativeControls.push({
+    id: 'NEG-06-HB19-5MS-12DB-DROPOUT',
+    description: 'Inject 5ms -12 dB transient dropout at 2.00s on bedDucked (invisible to 100ms RMS)',
+    rejectedAsExpected: !negDropoutEval.passed && negDropoutEval.hasGlobalSidechainPumping,
+    rejectionReasons: negDropoutEval.reasons,
+  });
+
+  // NEG-07 (E2): masterMix-only pumping (bedDucked stays clean, masterMix is pumped)
+  const pumpedMaster = new Float32Array(positiveMix.masterMix.length);
+  for (let i = 0; i < pumpedMaster.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const pumpDb = -1.5 * (1 - Math.cos(2 * Math.PI * 2.0 * t));
+    pumpedMaster[i] = positiveMix.masterMix[i] * dbToLinear(pumpDb);
+  }
+  const negMasterPumpEval = evaluateEarshotMixPcm(
+    { ...positiveMix, masterMix: pumpedMaster },
+    sfxTemplate
+  );
+  negativeControls.push({
+    id: 'NEG-07-HB19-MASTERMIX-ONLY-PUMPING',
+    description: 'Inject 2 Hz -3.0 dB pumping on masterMix only while bedDucked remains clean',
+    rejectedAsExpected: !negMasterPumpEval.passed && negMasterPumpEval.hasGlobalSidechainPumping,
+    rejectionReasons: negMasterPumpEval.reasons,
+  });
+
+  // NEG-08 (E2): Symmetric shallow ducking violation (8.70 dB = -0.30 dB outside 9.00 ±0.25 dB)
+  const negSymShallowMix = renderEarshotMix(
+    [{ ...nominalCue, stopDownDepthDb: 8.7 }],
+    {
+      sampleRate: SAMPLE_RATE,
+      fps: FPS,
+      durationSeconds: DURATION_SEC,
+      targetLufs: TARGET_LUFS,
+      enablePsychoacousticOffset: true,
+      enableStopDownNotch: true,
+      normalizeMasterToTargetLufs: true,
+    }
+  );
+  const negSymShallowEval = evaluateEarshotMixPcm(negSymShallowMix, sfxTemplate);
+  negativeControls.push({
+    id: 'NEG-08-SYMMETRIC-DUCK-SHALLOW-8.70DB',
+    description: 'Symmetric shallow ducking violation: 8.70 dB (-0.30 dB below 9.00 ±0.25 dB)',
+    rejectedAsExpected: !negSymShallowEval.passed,
+    rejectionReasons: negSymShallowEval.reasons,
+  });
+
+  // NEG-09 (E2): Symmetric deep ducking violation (9.30 dB = +0.30 dB outside 9.00 ±0.25 dB)
+  const negSymDeepMix = renderEarshotMix(
+    [{ ...nominalCue, stopDownDepthDb: 9.3 }],
+    {
+      sampleRate: SAMPLE_RATE,
+      fps: FPS,
+      durationSeconds: DURATION_SEC,
+      targetLufs: TARGET_LUFS,
+      enablePsychoacousticOffset: true,
+      enableStopDownNotch: true,
+      normalizeMasterToTargetLufs: true,
+    }
+  );
+  const negSymDeepEval = evaluateEarshotMixPcm(negSymDeepMix, sfxTemplate);
+  negativeControls.push({
+    id: 'NEG-09-SYMMETRIC-DUCK-DEEP-9.30DB',
+    description: 'Symmetric deep ducking violation: 9.30 dB (+0.30 dB above 9.00 ±0.25 dB)',
+    rejectedAsExpected: !negSymDeepEval.passed,
+    rejectionReasons: negSymDeepEval.reasons,
   });
 
   const allNegativeControlsRejected = negativeControls.every((c) => c.rejectedAsExpected);

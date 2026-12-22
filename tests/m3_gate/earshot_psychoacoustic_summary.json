@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-EARSHOT-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.0 §0 & §8.5)",
-  "evaluatedAt": "2026-12-22T03:29:08.856Z",
+  "evaluatedAt": "2026-12-22T04:54:52.520Z",
   "workload": {
     "sampleRate": 48000,
     "fps": 60,
@@ -17,11 +17,67 @@
     "targetLufs": -14
   },
   "ituBs1770CalibrationCheck": {
-    "referenceSignal": "997 Hz 0 dBFS peak mono sine (4.0s, EBU Tech 3341)",
+    "referenceSignal": "997 Hz 0 dBFS peak mono sine (4.0s) + EBU Tech 3341 Cases 1/2/3/4/5 & AbsGate",
     "expectedLufs": -3.0103,
     "measuredLufs": -3.0103,
     "errorLu": 0,
-    "passed": true
+    "passed": true,
+    "ebuTech3341Cases": [
+      {
+        "caseId": "EBU-3341-CASE-1",
+        "description": "1 kHz stereo sine @ -23.0 dBFS peak (5s)",
+        "expectedLufs": -23,
+        "measuredLufs": -22.9933,
+        "errorLu": 0.0067,
+        "toleranceLu": 0.1,
+        "passed": true
+      },
+      {
+        "caseId": "EBU-3341-CASE-2",
+        "description": "1 kHz stereo sine @ -33.0 dBFS peak (5s)",
+        "expectedLufs": -33,
+        "measuredLufs": -32.9933,
+        "errorLu": 0.0067,
+        "toleranceLu": 0.1,
+        "passed": true
+      },
+      {
+        "caseId": "EBU-3341-CASE-3",
+        "description": "Relative gate: 10s@-36 + 60s@-23 + 10s@-36 -> -23.0 LUFS",
+        "expectedLufs": -23,
+        "measuredLufs": -23.0139,
+        "errorLu": 0.0139,
+        "toleranceLu": 0.1,
+        "passed": true
+      },
+      {
+        "caseId": "EBU-3341-CASE-4",
+        "description": "Abs+Rel gate: 10s@-72 + 10s@-36 + 60s@-23 + 10s@-36 + 10s@-72 -> -23.0 LUFS",
+        "expectedLufs": -23,
+        "measuredLufs": -23.0139,
+        "errorLu": 0.0139,
+        "toleranceLu": 0.1,
+        "passed": true
+      },
+      {
+        "caseId": "EBU-3341-CASE-5",
+        "description": "Two-level mix: 20s@-26 + 20s@-20 + 20s@-26 -> -23.0 LUFS",
+        "expectedLufs": -23,
+        "measuredLufs": -22.9859,
+        "errorLu": 0.0141,
+        "toleranceLu": 0.1,
+        "passed": true
+      },
+      {
+        "caseId": "BS1770-ABS-GATE-FLOOR",
+        "description": "1 kHz stereo sine @ -72.0 LUFS (< -70 LKFS absolute gate -> -Infinity)",
+        "expectedLufs": "-Infinity",
+        "measuredLufs": "-Infinity",
+        "errorLu": 0,
+        "toleranceLu": 0,
+        "passed": true
+      }
+    ]
   },
   "positiveControl": {
     "passed": true,
@@ -40,10 +96,14 @@
       8.4745
     ],
     "notchFloorAttenuationDb": 9,
+    "masterNotchFloorAttenuationDb": 9,
     "releaseImmediateRiseDb": 1.6894,
     "postRecoveryDeltaDb": 0,
     "globalPumpingMaxDevDb": 0,
     "globalPumpingRmsDevDb": 0,
+    "bedTransientMaxDevDb": 0,
+    "masterPumpingMaxDevDb": 0,
+    "masterTransientMaxDevDb": 0,
     "hasGlobalSidechainPumping": false,
     "bedBaselineLufs": -14,
     "masterIntegratedLufs": -14,
@@ -68,7 +128,8 @@
       "rejectionReasons": [
         "MasterMix cross-correlation onset failed: delay=-33.000ms, corr=0.6475",
         "Stop-Down ramp not smoothly monotonic across [4.50s..4.70s]: [0, 0, 0, 0] dB",
-        "Stop-Down Notch floor attenuation mismatch: measured=0.000 dB, expected=9.00 dB (±0.25 dB)",
+        "Stop-Down Notch floor attenuation mismatch (bedDucked): measured=0.000 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=-0.000 dB, expected=9.00 dB (±0.25 dB symmetric)",
         "Frame 301 release did not promptly rise: delta=-0.686 dB (expected >= 1.5 dB)"
       ]
     },
@@ -78,7 +139,8 @@
       "rejectedAsExpected": true,
       "rejectionReasons": [
         "MasterMix cross-correlation onset failed: delay=-33.000ms, corr=0.7185",
-        "Stop-Down Notch floor attenuation mismatch: measured=2.000 dB, expected=9.00 dB (±0.25 dB)",
+        "Stop-Down Notch floor attenuation mismatch (bedDucked): measured=2.000 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=2.000 dB, expected=9.00 dB (±0.25 dB symmetric)",
         "Frame 301 release did not promptly rise: delta=-0.202 dB (expected >= 1.5 dB)"
       ]
     },
@@ -88,9 +150,9 @@
       "rejectedAsExpected": true,
       "rejectionReasons": [
         "Pre-notch baseline drifted: -1.4048 dB (expected 0.00 ±0.05 dB)",
-        "Stop-Down Notch floor attenuation mismatch: measured=10.510 dB, expected=9.00 dB (±0.25 dB)",
+        "Stop-Down Notch floor attenuation mismatch (bedDucked): measured=10.510 dB, expected=9.00 dB (±0.25 dB symmetric)",
         "Post-recovery baseline did not return to unity: -1.3886 dB (expected 0.00 ±0.05 dB)",
-        "HB19 Global sidechain pumping detected outside notch: maxDev=2.908 dB"
+        "HB19 Global pumping/dropout detected on bedDucked: maxDev=3.000 dB (coarse=2.908 dB, 5ms=3.000 dB)"
       ]
     },
     {
@@ -98,7 +160,45 @@
       "description": "Over-drive master mix by +4.0 dB (-10.0 LUFS instead of -14.0 LUFS)",
       "rejectedAsExpected": true,
       "rejectionReasons": [
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=5.000 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "HB19 Global pumping/dropout detected on masterMix: maxDev=4.000 dB (coarse=4.000 dB, 5ms=4.000 dB)",
         "Master mix loudness mismatch: -10.000 LUFS (expected -14 ±0.25)"
+      ]
+    },
+    {
+      "id": "NEG-06-HB19-5MS-12DB-DROPOUT",
+      "description": "Inject 5ms -12 dB transient dropout at 2.00s on bedDucked (invisible to 100ms RMS)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "HB19 Global pumping/dropout detected on bedDucked: maxDev=12.000 dB (coarse=0.151 dB, 5ms=12.000 dB)"
+      ]
+    },
+    {
+      "id": "NEG-07-HB19-MASTERMIX-ONLY-PUMPING",
+      "description": "Inject 2 Hz -3.0 dB pumping on masterMix only while bedDucked remains clean",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=10.892 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "HB19 Global pumping/dropout detected on masterMix: maxDev=3.000 dB (coarse=2.908 dB, 5ms=3.000 dB)",
+        "Master mix loudness mismatch: -15.373 LUFS (expected -14 ±0.25)"
+      ]
+    },
+    {
+      "id": "NEG-08-SYMMETRIC-DUCK-SHALLOW-8.70DB",
+      "description": "Symmetric shallow ducking violation: 8.70 dB (-0.30 dB below 9.00 ±0.25 dB)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "Stop-Down Notch floor attenuation mismatch (bedDucked): measured=8.700 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=8.700 dB, expected=9.00 dB (±0.25 dB symmetric)"
+      ]
+    },
+    {
+      "id": "NEG-09-SYMMETRIC-DUCK-DEEP-9.30DB",
+      "description": "Symmetric deep ducking violation: 9.30 dB (+0.30 dB above 9.00 ±0.25 dB)",
+      "rejectedAsExpected": true,
+      "rejectionReasons": [
+        "Stop-Down Notch floor attenuation mismatch (bedDucked): measured=9.300 dB, expected=9.00 dB (±0.25 dB symmetric)",
+        "Stop-Down Notch floor attenuation mismatch (masterMix): measured=9.300 dB, expected=9.00 dB (±0.25 dB symmetric)"
       ]
     }
   ],

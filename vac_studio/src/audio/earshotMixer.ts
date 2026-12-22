@@ -113,6 +113,10 @@ export interface GlobalPumpingAnalysis {
   windowsEvaluated: number;
   maxAbsDeviationDb: number;
   rmsDeviationDb: number;
+  coarseMaxAbsDeviationDb: number;
+  transientWindowsEvaluated: number;
+  transientMaxAbsDeviationDb: number;
+  appliedGainOffsetDb: number;
   hasGlobalSidechainPumping: boolean;
 }
 
@@ -248,8 +252,14 @@ export function measureItuBs1770Loudness(
   }
 
   const numSamples = channels[0].length;
-  // Channel weights G_i per ITU-R BS.1770-4 (L, R, C = 1.0; Ls, Rs = 1.41)
-  const channelWeights = channels.map((_, idx) => (idx >= 3 ? 1.41 : 1.0));
+  // Channel weights G_i per ITU-R BS.1770-4 (L, R, C = 1.0; LFE = 0.0 in 5.1; Ls, Rs = 1.41)
+  const channelWeights = channels.map((_, idx) => {
+    if (channels.length === 6) {
+      if (idx === 3) return 0.0; // LFE excluded per BS.1770-4
+      return idx >= 4 ? 1.41 : 1.0;
+    }
+    return idx >= 3 ? 1.41 : 1.0;
+  });
 
   let maxAbsPeak = 0;
   const kWeighted: Float32Array[] = channels.map((ch) => {
@@ -815,21 +825,30 @@ export function measureOnsetDelayByCrossCorrelation(
 }
 
 /**
- * Checks for global sidechain pumping (HB19 violation) by comparing 100ms windowed RMS
- * of `bedDucked` against `bedBaseline` across all regions outside the excluded local notch windows.
+ * Checks for global sidechain pumping AND short transient dropouts (HB19 violation) by comparing
+ * both 100ms coarse RMS windows and 5ms overlapping (2.5ms hop) fine-grained sub-windows of
+ * `signal` against `baseline` across all regions outside the excluded local notch/SFX windows.
+ *
+ * When evaluating `masterMix` (which carries a constant BS.1770 calibration gain offset relative
+ * to `bedBaseline`), pass `expectedGainOffsetDb` (e.g. `mix.masterCalibrationGainDb`) so constant
+ * scalar calibration gain is compensated while any time-varying pumping or transient dropout is caught.
  */
 export function measureGlobalSidechainPumping(
-  bedDucked: Float32Array,
-  bedBaseline: Float32Array,
+  signal: Float32Array,
+  baseline: Float32Array,
   sampleRate: number,
   excludedWindowsSec: Array<{ startSec: number; endSec: number }>,
-  pumpingThresholdDb = 0.25
+  pumpingThresholdDb = 0.25,
+  expectedGainOffsetDb = 0.0,
+  transientWindowMs = 5.0
 ): GlobalPumpingAnalysis {
-  const winSamples = Math.round(0.1 * sampleRate); // 100ms
-  const totalSamples = Math.min(bedDucked.length, bedBaseline.length);
+  const winSamples = Math.round(0.1 * sampleRate); // 100ms coarse window
+  const subWinSamples = Math.max(16, Math.round((transientWindowMs / 1000) * sampleRate)); // 5ms fine window
+  const subHopSamples = Math.max(8, Math.floor(subWinSamples / 2)); // 2.5ms hop (50% overlap)
+  const totalSamples = Math.min(signal.length, baseline.length);
 
   let windowsEvaluated = 0;
-  let maxAbsDeviationDb = 0;
+  let coarseMaxAbsDeviationDb = 0;
   let sumSqDev = 0;
 
   for (let s0 = 0; s0 + winSamples <= totalSamples; s0 += winSamples) {
@@ -838,19 +857,41 @@ export function measureGlobalSidechainPumping(
     const overlapsExcluded = excludedWindowsSec.some((w) => t1 > w.startSec && t0 < w.endSec);
     if (overlapsExcluded) continue;
 
-    const dbDucked = measureRmsDb(bedDucked, s0, s0 + winSamples);
-    const dbBase = measureRmsDb(bedBaseline, s0, s0 + winSamples);
-    const diffDb = Math.abs(dbDucked - dbBase);
-    if (diffDb > maxAbsDeviationDb) maxAbsDeviationDb = diffDb;
+    const dbSig = measureRmsDb(signal, s0, s0 + winSamples);
+    const dbBase = measureRmsDb(baseline, s0, s0 + winSamples);
+    if (dbBase <= -60.0) continue;
+    const diffDb = Math.abs(dbSig - dbBase - expectedGainOffsetDb);
+    if (diffDb > coarseMaxAbsDeviationDb) coarseMaxAbsDeviationDb = diffDb;
     sumSqDev += diffDb * diffDb;
     windowsEvaluated++;
   }
 
+  let transientWindowsEvaluated = 0;
+  let transientMaxAbsDeviationDb = 0;
+  for (let s0 = 0; s0 + subWinSamples <= totalSamples; s0 += subHopSamples) {
+    const t0 = s0 / sampleRate;
+    const t1 = (s0 + subWinSamples) / sampleRate;
+    const overlapsExcluded = excludedWindowsSec.some((w) => t1 > w.startSec && t0 < w.endSec);
+    if (overlapsExcluded) continue;
+
+    const dbSig = measureRmsDb(signal, s0, s0 + subWinSamples);
+    const dbBase = measureRmsDb(baseline, s0, s0 + subWinSamples);
+    if (dbBase <= -60.0) continue;
+    const diffDb = Math.abs(dbSig - dbBase - expectedGainOffsetDb);
+    if (diffDb > transientMaxAbsDeviationDb) transientMaxAbsDeviationDb = diffDb;
+    transientWindowsEvaluated++;
+  }
+
+  const maxAbsDeviationDb = Math.max(coarseMaxAbsDeviationDb, transientMaxAbsDeviationDb);
   const rmsDeviationDb = windowsEvaluated > 0 ? Math.sqrt(sumSqDev / windowsEvaluated) : 0;
   return {
     windowsEvaluated,
     maxAbsDeviationDb,
     rmsDeviationDb,
+    coarseMaxAbsDeviationDb,
+    transientWindowsEvaluated,
+    transientMaxAbsDeviationDb,
+    appliedGainOffsetDb: expectedGainOffsetDb,
     hasGlobalSidechainPumping: maxAbsDeviationDb > pumpingThresholdDb,
   };
 }
