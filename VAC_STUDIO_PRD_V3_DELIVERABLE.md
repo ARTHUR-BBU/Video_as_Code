@@ -1,5 +1,6 @@
 # Video-as-Code Studio (VAC Studio) v1.0 Deliverable PRD (`VAC_STUDIO_PRD_V3_DELIVERABLE.md`)
 
+> **Language / 语言**: **English** | [中文版 (Chinese Edition)](VAC_STUDIO_PRD_V3_DELIVERABLE_ZH.md)  
 > **Version**: `v3.0.0-DELIVERABLE-SPEC`  
 > **Baseline**: Builds directly on [`VAC_STUDIO_PRD_V2_AUDIT_READY.md`](VAC_STUDIO_PRD_V2_AUDIT_READY.md) with **M0–M4 merged and verified on `main@4ce0d776`**.  
 > **Interactive Prototype Reference**: [`vac_studio/prototype/index.html`](vac_studio/prototype/index.html) (Stage-0 user sign-off gate prior to M5 implementation).  
@@ -46,7 +47,7 @@ All M5–M8 UI surfaces MUST strictly adhere to the token and layout contract de
 | `--vac-red` | `#FF453A` | Blocking Hard Bans (`HB1–HB19`), Pre-Flight `BLOCKED`, render/AST error states |
 
 ### 2.2 Typography & Numeric Discipline
-- **UI Display & Body**: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif`.
+- **UI Display & Body**: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif`.
 - **Code, Timecodes & Telemetry**: `"SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace` with mandatory `font-variant-numeric: tabular-nums` on all frame counters, SMPTE timecodes (`00:00:07:30`), LUFS meters, and pixel diff readouts (`D̄`) so values never jitter horizontally at 60Hz.
 - **Type Scale**: Micro-labels `11px` uppercase (`letter-spacing: 0.06em`, `font-weight: 600`), standard UI `13px`, section headers `14px` semibold, stage timecode readout `15px` mono semibold.
 
@@ -55,7 +56,7 @@ All M5–M8 UI surfaces MUST strictly adhere to the token and layout contract de
 ```text
 ┌───────────────────────────────────────────────────────────────────────────────────┐
 │  ZONE 1: Top Unified Command Pill (48px, frosted glass blur 20px, centered pill)  │
-│  [Project Selector] [Mode: Stage | Split Diff | Code] [Play/Frame] [Gate] [Export]│
+│  [Project] [Mode: Stage|Split Diff|Code] [Play/Frame] [EN|中文] [Gate] [Export]   │
 ├──┬──────────────────┬───────────────────────────────────────┬─────────────────────┤
 │A │ ZONE 2:          │ ZONE 3A: Center 16:9 Stage Canvas     │ ZONE 4:             │
 │c │ Left Collapsible │  • Remotion / VectorHost / Split Diff │ Right Collapsible   │
@@ -79,6 +80,7 @@ All M5–M8 UI surfaces MUST strictly adhere to the token and layout contract de
 - **Project Switcher & Daemon Status**: Displays active workspace name, live WebSocket status badge (`#30D158` `CONNECTED :9720`), and quick-open project dialog.
 - **Segmented Viewport Mode**: Instant switch between `Stage` (pure 16:9 composition), `Split Diff` (interactive curtain + Turbo pixel-diff heatmap `D(x,y)`), and `Vector Sandbox` (deterministic `window.anim.seek(t)` iframe).
 - **Transport & Clock Cluster**: Play/Pause (`Space`), Step `-1f / +1f` (`← / →`), Loop toggle, FPS/BPM pill (`60 FPS · 120 BPM`), and tabular SMPTE + Frame readout (`F0450 · 00:00:07:30`).
+- **Bilingual Switcher (`EN | 中文`)**: Instant `EN | 中文` toggle directly in the Top Command Pill with `localStorage` persistence, switching all interface copy in real time without page reload or playback interruption.
 - **Pre-Flight Gate & Export CTA**: Live status pill (`GATE READY` in `#30D158` or `N BLOCKERS` in `#FF453A`) directly adjacent to the `#0A84FF` `Export` button. Clicking `Export` while any blocking Hard Ban (`HB17`/`HB18`/`HB19`) is active opens the Pre-Flight Gate Drawer instead of starting render.
 
 ### 3.2 Zone 2 — Left Activity Rail (44px) & Collapsible Drawer (260px)
@@ -101,7 +103,19 @@ All M5–M8 UI surfaces MUST strictly adhere to the token and layout contract de
 - **Live Code Sync Tab**: Embedded syntax-highlighted code editor bound to the active scene `.tsx` / `MOTION.md` file. Highlights `@vac:managed` blocks, reflects timeline drags in `< 50ms` via atomic write + CST preservation, and updates timeline/stage immediately on `Cmd/Ctrl + S`.
 - **AI Director Copilot Tab**: Context-aware assistant panel receiving current `MotionIR` snapshot, active frame, and active `HB1–HB19` violations. Generates structured, diff-previewable patches (timing adjustments, Earshot cue placement, HB violation fixes) that the user reviews and applies through the same atomic `MotionIR` AST pipeline (never bypassing CST protection).
 
-### 3.5 End-to-End User Journeys
+### 3.5 Bilingual i18n Requirement (`EN / 中文`)
+VAC Studio v1.0 MUST ship with first-class, zero-reload bilingual (`EN / 中文`) internationalization across the entire application:
+- **Top-Bar Instant Toggle & Persistence**: A segmented `EN | 中文` control in Zone 1 (Top Unified Command Pill) switches the active locale immediately (`< 16ms` re-render, zero playback glitch) and persists the user's choice in `localStorage` across reloads and sessions.
+- **Complete 4-Zone & Modal Coverage**: Every user-facing string MUST be localized across:
+  - **Zone 1 (Top Unified Command Pill)**: project switcher labels, daemon status badges, viewport mode segments, transport tooltips, gate status pills, and Export CTA.
+  - **Zone 2 (Left Activity Rail & Collapsible Drawer)**: rail tooltips, Explorer headers/badges, Template Armory search/filters/actions, and Earshot Sound Bank controls.
+  - **Zone 3 (Center 16:9 Stage & Rigid 5-Track Timeline Dock)**: stage overlay indicators, Split Diff controls, track labels, snap/zoom tooltips, and empty/error states.
+  - **Zone 4 (Right Collapsible Panel)**: Inspector property labels, **Anti-Slop HUD** alerts and rule explanations, **Live Code Sync** status banners/actions, and **AI Director Copilot** prompts, patch diff cards, and action buttons.
+  - **Tooltips & Export Pre-Flight Modal**: All hover tooltips, blocking violation diagnostics, codec/resolution presets, render progress telemetry labels, and post-render summary actions.
+- **Canonical Technical Identifiers Preserved**: Machine-checked rule IDs, error codes, tokens, and code identifiers (`HB1–HB19`, `HB12`, `HB17`, `HB18`, `HB19`, `EXIT_CODE_HB18_LIVING_HOLD_VIOLATION`, `--vac-*`, `@vac:managed`, `OPAQUE_USER_CODE`, SMPTE timecodes, `-14.0 LUFS`, and file paths) MUST remain canonical and untranslated in both `EN` and `中文` modes for audit and log traceability.
+- **Zero Layout Overflow Guarantee**: Both `EN` and `中文` copy MUST fit cleanly within all fixed-width panels (44px Activity Rail, 260px Left Drawer, 340px Right Panel, 48px Top Command Pill, Timeline track headers, and Export Pre-Flight Modal) with zero text clipping, zero line-wrap breakage, and zero horizontal overflow at `1280×720`, `1920×1080`, and `4K`.
+
+### 3.6 End-to-End User Journeys
 1. **Import / Create**: User launches `npm run studio` → opens existing project or creates new project from Template Armory → daemon parses `src/acts/*.tsx` & `MOTION.md` into `MotionIR`.
 2. **Edit via Timeline / Code / AI**: User drags Scene duration on Timeline (atomic AST patch in `< 50ms`), edits custom shader/JSX in Live Code Sync (`OPAQUE_USER_CODE` preserved byte-for-byte), or asks AI Director to fix an `HB18` static hold via previewed patch.
 3. **Diff & Earshot Mastering**: User toggles `Split Diff` to verify pixel alignment (`D̄`) against reference video, adds Earshot cues with psychoacoustic lead (`-33ms`), and confirms `-14.0 LUFS` Stop-Down Notch mix.
@@ -121,14 +135,17 @@ All M5–M8 UI surfaces MUST strictly adhere to the token and layout contract de
 - **Objective**: Migrate `vac_studio/src/` to the approved Apple Pro Apps × Antigravity IDE 4-zone layout and exact design tokens (`#0D0E11`, `#14161B`, `#1C1F26`, `blur(20px)`, `rgba(255,255,255,0.08)`, Apple Blue/Green/Amber/Red, SF Pro/Mono tabular numerals) while keeping all M0–M4 gates 100% green.
 - **Scope**:
   - CSS token system (`vac_studio/src/index.css` / `tailwind.config.js`), Top Unified Command Pill, Left Collapsible Activity Rail & Drawer (`Explorer`/`Armory`/`Earshot`), Center 16:9 Stage + Split Diff + Rigid 5-Track Timeline Dock, Right Collapsible Panel (`Inspector`/`HUD`/`Code`/`AI` tabs).
+  - Bilingual i18n runtime (`EN | 中文` top-bar toggle with `localStorage` persistence) covering all 4 UI zones, tooltips, HUD alerts, AI Director, and Export Pre-Flight Modal, with CJK font fallback and zero layout overflow in either language.
   - Keyboard shortcuts (`Space`, `←/→`, `Cmd/Ctrl+B`, `Cmd/Ctrl+Alt+B`) and responsive layout across 1080p/1440p/4K.
 - **Automated Acceptance Gates (`npm run test:m5` + M0–M4 regression)**:
   - All existing `test:m0` through `test:m4` pass 100% with zero threshold changes.
   - Real Chrome CDP computed-style verification of exact root/panel/hairline/accent tokens, zero horizontal overflow at `1280×720` and `1920×1080`, collapsible panel state persistence, and `0` console/page errors.
+  - Bilingual i18n CDP gate: toggle `EN ↔ 中文` in Zone 1, verify `localStorage` persistence across reload, confirm complete localization across all 4 UI zones, tooltips, HUD alerts, AI Director, and Export Pre-Flight Modal, and assert zero layout overflow in both languages at `1280×720` and `1920×1080`.
 - **M5 User UAT Test Checklist (Stage 5)**:
   - [ ] Launch `cd vac_studio; npm run studio` and open the printed `http://127.0.0.1:<port>` URL in Chrome.
   - [ ] Confirm dark obsidian `#0D0E11` / `#14161B` surfaces, frosted glass Top Command Pill, and crisp 1px hairlines match the approved `vac_studio/prototype/index.html`.
   - [ ] Toggle Left Drawer (`Ctrl+B`) and Right Panel (`Ctrl+Alt+B`); verify Center 16:9 Stage smoothly expands without clipping or horizontal scrollbars.
+  - [ ] Click the top-bar `EN | 中文` toggle and verify all 4 UI zones, tooltips, HUD alerts, AI Director, and Export Pre-Flight Modal switch instantaneously with zero layout overflow; reload the page and confirm the selected language persists via `localStorage`.
   - [ ] Scrub Timeline and press `Space` to play; verify SMPTE timecode and HUD numbers stay rock-steady (tabular numerals, zero horizontal jitter).
   - [ ] Switch `Stage` ↔ `Split Diff` ↔ `Vector Sandbox` in the Top Command Pill and verify live rendering + Pre-Flight badge responsiveness.
 
