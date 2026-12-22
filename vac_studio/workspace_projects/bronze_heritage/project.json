@@ -1,0 +1,9 @@
+{
+  "id": "bronze_heritage",
+  "name": "Bronze_Heritage_60fps",
+  "fps": 60,
+  "width": 1920,
+  "height": 1080,
+  "entryFile": "src/Video.tsx",
+  "engine": "remotion"
+}
