@@ -1,0 +1,134 @@
+/* ==========================================================================
+ * VAC Studio v1.0 Design System Tokens (Apple Pro Apps × Antigravity IDE)
+ * Canonical --vac-* CSS custom properties & structural utility classes
+ * ========================================================================== */
+
+:root {
+  /* Surfaces & Obsidian Canvas */
+  --vac-bg-canvas: #0D0E11;
+  --vac-bg-surface: #14161B;
+  --vac-bg-elevated: #1C1F26;
+  --vac-bg-elevated-2: #242833;
+  --vac-bg-hover: rgba(255, 255, 255, 0.055);
+  --vac-bg-active: rgba(255, 255, 255, 0.095);
+
+  /* Frosted Glass Chrome */
+  --vac-bg-glass: rgba(20, 22, 27, 0.72);
+  --vac-glass-blur: 20px;
+
+  /* 1px Hairline Borders */
+  --vac-border-hairline: rgba(255, 255, 255, 0.08);
+  --vac-border-strong: rgba(255, 255, 255, 0.14);
+
+  /* Typography Ink Hierarchy */
+  --vac-text-primary: #F5F5F7;
+  --vac-text-secondary: #A1A1AA;
+  --vac-text-muted: #71717A;
+
+  /* Apple Semantic Accents */
+  --vac-accent-blue: #0A84FF;
+  --vac-accent-blue-soft: rgba(10, 132, 255, 0.16);
+  --vac-accent-green: #30D158;
+  --vac-accent-green-soft: rgba(48, 209, 88, 0.15);
+  --vac-accent-amber: #FFD60A;
+  --vac-accent-amber-soft: rgba(255, 214, 10, 0.16);
+  --vac-accent-red: #FF453A;
+  --vac-accent-red-soft: rgba(255, 69, 58, 0.16);
+
+  /* Font Stacks (SF Pro + CJK Fallback / SF Mono) */
+  --vac-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --vac-font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Radius Scale */
+  --vac-radius-sm: 8px;
+  --vac-radius-md: 10px;
+  --vac-radius-lg: 12px;
+  --vac-radius-pill: 999px;
+
+  /* Subtle Elevation Shadow */
+  --vac-shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+
+  /* PRD v3 Semantic Aliases (backwards-compatible with prototype & spec tables) */
+  --vac-bg-obsidian: var(--vac-bg-canvas);
+  --vac-glass-bg: var(--vac-bg-glass);
+  --vac-hairline: var(--vac-border-hairline);
+  --vac-hairline-strong: var(--vac-border-strong);
+  --vac-text-tertiary: var(--vac-text-muted);
+  --vac-blue: var(--vac-accent-blue);
+  --vac-green: var(--vac-accent-green);
+  --vac-amber: var(--vac-accent-amber);
+  --vac-red: var(--vac-accent-red);
+}
+
+/* ==========================================================================
+ * Helper Utility Classes
+ * ========================================================================== */
+
+.vac-glass {
+  background-color: var(--vac-bg-glass);
+  backdrop-filter: blur(var(--vac-glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--vac-glass-blur)) saturate(160%);
+  border: 1px solid var(--vac-border-hairline);
+}
+
+.vac-panel {
+  background-color: var(--vac-bg-surface);
+  border: 1px solid var(--vac-border-hairline);
+  color: var(--vac-text-primary);
+}
+
+.vac-elevated {
+  background-color: var(--vac-bg-elevated);
+  border: 1px solid var(--vac-border-hairline);
+  border-radius: var(--vac-radius-md);
+}
+
+.vac-hairline {
+  border-color: var(--vac-border-hairline);
+}
+
+.vac-hairline-strong {
+  border-color: var(--vac-border-strong);
+}
+
+.vac-tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.vac-mono {
+  font-family: var(--vac-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* ==========================================================================
+ * Sleek Dark macOS Scrollbars
+ * ========================================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: var(--vac-radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
