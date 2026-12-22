@@ -51,6 +51,7 @@ export interface RigidTimelineProps {
   hb12Warning?: string | boolean | null;
   opaqueToastMessage?: string | null;
   astSyncStatus?: 'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED';
+  activeEngine?: 'remotion' | 'hyperframes' | 'motion2code';
   locale?: 'zh' | 'en';
 }
 
@@ -107,6 +108,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
   hb12Warning,
   opaqueToastMessage,
   astSyncStatus,
+  activeEngine = 'remotion',
   locale = 'zh'
 }) => {
   const t = TIMELINE_COPY[locale];
@@ -190,6 +192,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
   return (
     <div
       data-testid="vac-rigid-timeline"
+      data-active-engine={activeEngine}
       className="relative h-64 border-t border-[#232733] bg-[#0c0d12] flex flex-col shrink-0 select-none overflow-hidden"
     >
       {/* Opaque Code Guard Toast Overlay (non-blocking, preserves h-64 geometry) */}
@@ -219,6 +222,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             <button
               onClick={onPlayPause}
               data-testid="vac-transport-play"
+              data-playing={String(isPlaying)}
               className="p-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm transition-all"
               title={isPlaying ? t.pause : t.play}
             >

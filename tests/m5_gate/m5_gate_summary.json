@@ -1,29 +1,29 @@
 {
   "acceptanceGate": "M5_APPLE_ANTIGRAVITY_SHELL_AND_I18N",
   "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
-  "evaluatedAt": "2026-12-22T08:33:50.999Z",
-  "totalDurationSeconds": 11.33,
+  "evaluatedAt": "2026-12-22T12:20:56.510Z",
+  "totalDurationSeconds": 14.92,
   "criteria": {
     "m5ShellE2E": {
       "suiteId": "M5-APPLE-ANTIGRAVITY-SHELL-E2E",
       "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
-      "evaluatedAt": "2026-12-22T08:33:49.651Z",
+      "evaluatedAt": "2026-12-22T12:20:54.859Z",
       "daemonPort": 9720,
       "viewportUrl": "http://127.0.0.1:8855",
       "uncaughtPageErrors": [],
       "consoleErrors": [],
       "screenshots": {
         "zhPath": "reports/m5/vac_studio_m5_zh.png",
-        "zhBytes": 456872,
+        "zhBytes": 458432,
         "enPath": "reports/m5/vac_studio_m5_en.png",
-        "enBytes": 456544
+        "enBytes": 458054
       },
       "flows": {
         "flow1_defaultZhAndTokens": {
           "flowId": "FLOW-1-DEFAULT-ZH-TOKENS",
           "name": "Default ZH Boot & --vac-bg-canvas Token Loaded",
           "passed": true,
-          "durationMs": 6.44,
+          "durationMs": 54.72,
           "metrics": {
             "shellLocale": "zh",
             "docLang": "zh-CN",
@@ -39,7 +39,7 @@
           "flowId": "FLOW-2-BILINGUAL-PERSISTENCE",
           "name": "Bilingual EN/中文 Click & Reload Persistence",
           "passed": true,
-          "durationMs": 1528.76,
+          "durationMs": 2077.05,
           "metrics": {
             "afterEnReload": {
               "locale": "en",
@@ -57,7 +57,7 @@
           "flowId": "FLOW-3-ZERO-HORIZONTAL-OVERFLOW",
           "name": "Zero Horizontal Overflow (1440×900 & 1280×720 × ZH/EN)",
           "passed": true,
-          "durationMs": 324.03,
+          "durationMs": 405.92,
           "metrics": {
             "checks": [
               {
@@ -99,7 +99,7 @@
           "flowId": "FLOW-4-DRAWERS-AND-INSPECTOR-TABS",
           "name": "Left/Right Drawer Persistence + Right Inspector Tabs (Zero Clipping)",
           "passed": true,
-          "durationMs": 995.58,
+          "durationMs": 1328.37,
           "metrics": {
             "persistedCollapsed": {
               "leftOpen": "false",
@@ -123,13 +123,13 @@
           "flowId": "FLOW-5-EXPORT-PREFLIGHT-MODAL-RPC-HB17",
           "name": "Export Pre-Flight Modal Live RPC + HB17 Block/Fix Flow",
           "passed": true,
-          "durationMs": 178.8,
+          "durationMs": 166.91,
           "metrics": {
             "initialReady": {
               "modalOpen": true,
               "modalBackdropFilter": "blur(20px)",
               "readyBanner": true,
-              "renderStatusText": "READY (vac_render_1797928428556_0001)"
+              "renderStatusText": "READY (vac_render_1797942051904_0001)"
             },
             "blockedState": {
               "blockedBanner": true,
@@ -143,17 +143,112 @@
           "flowId": "FLOW-6-BILINGUAL-SCREENSHOTS",
           "name": "Capture Real 1440×900 Screenshots in ZH and EN",
           "passed": true,
-          "durationMs": 922.61,
+          "durationMs": 1072.16,
           "metrics": {
             "zhPath": "reports/m5/vac_studio_m5_zh.png",
-            "zhBytes": 456872,
+            "zhBytes": 458432,
             "enPath": "reports/m5/vac_studio_m5_en.png",
-            "enBytes": 456544
+            "enBytes": 458054
+          }
+        },
+        "flow7_m51UatPolishVerification": {
+          "flowId": "FLOW-7-M51-UAT-POLISH",
+          "name": "M5.1 UAT Verification (Engine Timeline Sync, Spacebar Guard, Aspect Ratios, Fullscreen)",
+          "passed": true,
+          "durationMs": 1720.35,
+          "metrics": {
+            "engineSyncPassed": true,
+            "engineChecks": {
+              "remotion": {
+                "timelineEngine": "remotion",
+                "sceneIds": [
+                  "scene-01",
+                  "scene-02",
+                  "scene-03"
+                ],
+                "explorerSceneIds": [
+                  "scene-01",
+                  "scene-02",
+                  "scene-03"
+                ]
+              },
+              "hyperframes": {
+                "timelineEngine": "hyperframes",
+                "sceneIds": [
+                  "hf-clip-01",
+                  "hf-clip-02",
+                  "hf-clip-03",
+                  "hf-clip-04"
+                ],
+                "explorerSceneIds": [
+                  "hf-clip-01",
+                  "hf-clip-02",
+                  "hf-clip-03",
+                  "hf-clip-04"
+                ]
+              },
+              "motion2code": {
+                "timelineEngine": "motion2code",
+                "sceneIds": [
+                  "svg-scene-01",
+                  "svg-scene-02",
+                  "svg-scene-03"
+                ],
+                "explorerSceneIds": [
+                  "svg-scene-01",
+                  "svg-scene-02",
+                  "svg-scene-03"
+                ]
+              }
+            },
+            "spaceShortcutPassed": true,
+            "playingAfterFirstSpace": "true",
+            "playingAfterSecondSpace": "false",
+            "playingAfterInputSpace": "false",
+            "aspectRatioPassed": true,
+            "aspectChecks": [
+              {
+                "ratioId": "9:16",
+                "attr": "9:16",
+                "measuredRatio": 0.561,
+                "expectedRatio": 0.5625,
+                "zeroOverflow": true,
+                "passed": true
+              },
+              {
+                "ratioId": "1:1",
+                "attr": "1:1",
+                "measuredRatio": 1,
+                "expectedRatio": 1,
+                "zeroOverflow": true,
+                "passed": true
+              },
+              {
+                "ratioId": "4:5",
+                "attr": "4:5",
+                "measuredRatio": 0.7988,
+                "expectedRatio": 0.8,
+                "zeroOverflow": true,
+                "passed": true
+              },
+              {
+                "ratioId": "16:9",
+                "attr": "16:9",
+                "measuredRatio": 1.7817,
+                "expectedRatio": 1.7778,
+                "zeroOverflow": true,
+                "passed": true
+              }
+            ],
+            "fullscreenPassed": true,
+            "fsInitial": "false",
+            "fsAfterEnter": "true",
+            "fsAfterExit": "false"
           }
         }
       },
-      "passedFlows": 6,
-      "totalFlows": 6,
+      "passedFlows": 7,
+      "totalFlows": 7,
       "verdict": "PASSED"
     }
   },

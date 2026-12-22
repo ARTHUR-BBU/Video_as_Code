@@ -5,7 +5,9 @@ import {
   SkipBack,
   SkipForward,
   RotateCcw,
-  Grid
+  Grid,
+  Maximize2,
+  Minimize2
 } from './components/icons';
 import { DaemonDiscovery, DiscoveryResult } from './client/bootstrap';
 import { VacRpcClient, ConnectionState } from './client/ws_client';
@@ -32,7 +34,10 @@ import { DiffOverlayBadge } from './components/stage/DiffOverlayBadge';
 import { RigidTimeline, RigidTimelineMotionIR } from './components/timeline/RigidTimeline';
 import { EarshotBankPanel } from './components/dock/EarshotBankPanel';
 import { useStudioTelemetry, type SpringTelemetryParams } from './hooks/useStudioTelemetry';
-import { BRONZE_HERITAGE_MOTION_IR } from './models/motion_ir';
+import {
+  createInitialEngineMotionIRMap,
+  type VacEngineId
+} from './data/engineMotionIR';
 import { WebAudioMasterClock } from './audio/WebAudioMasterClock';
 import { createScrubDiffController } from './sync/scrubDiffController';
 import { createVisibilityGuard } from './sync/visibilityGuard';
@@ -40,6 +45,20 @@ import { createVisibilityGuard } from './sync/visibilityGuard';
 const RemotionHost = lazy(() =>
   import('./components/stage/RemotionHost').then((m) => ({ default: m.RemotionHost }))
 );
+
+type StageAspectRatio = '16:9' | '9:16' | '1:1' | '4:5';
+
+const STAGE_ASPECT_RATIOS: StageAspectRatio[] = ['16:9', '9:16', '1:1', '4:5'];
+
+const STAGE_ASPECT_SPECS: Record<
+  StageAspectRatio,
+  { ratio: number; cssRatio: string; width: number; height: number; label: string; titleKey: string }
+> = {
+  '16:9': { ratio: 16 / 9, cssRatio: '16 / 9', width: 1920, height: 1080, label: '1920 × 1080', titleKey: 'stage.aspect16_9' },
+  '9:16': { ratio: 9 / 16, cssRatio: '9 / 16', width: 1080, height: 1920, label: '1080 × 1920', titleKey: 'stage.aspect9_16' },
+  '1:1': { ratio: 1, cssRatio: '1 / 1', width: 1080, height: 1080, label: '1080 × 1080', titleKey: 'stage.aspect1_1' },
+  '4:5': { ratio: 4 / 5, cssRatio: '4 / 5', width: 1080, height: 1350, label: '1080 × 1350', titleKey: 'stage.aspect4_5' }
+};
 
 export function App() {
   const { locale, setLocale, t } = useStudioI18n();
@@ -112,7 +131,14 @@ export function App() {
   const [templateDryRunStatus, setTemplateDryRunStatus] = useState<string | null>(null);
   const [showSafeGuides, setShowSafeGuides] = useState(true);
   const [showSplitDiff, setShowSplitDiff] = useState(false);
-  const [motionIR, setMotionIR] = useState<RigidTimelineMotionIR>(BRONZE_HERITAGE_MOTION_IR);
+  const [aspectRatio, setAspectRatio] = useState<StageAspectRatio>('16:9');
+  const [isStageFullscreen, setIsStageFullscreen] = useState(false);
+  const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
+  const [stageBounds, setStageBounds] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [motionIRByEngine, setMotionIRByEngine] = useState<Record<VacEngineId, RigidTimelineMotionIR>>(
+    () => createInitialEngineMotionIRMap()
+  );
+  const motionIR = motionIRByEngine[activeEngine];
   const [opaqueToastMessage, setOpaqueToastMessage] = useState<string | null>(null);
   const [astSyncStatus, setAstSyncStatus] = useState<'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED'>('CLEAN');
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
@@ -120,11 +146,23 @@ export function App() {
   const opaqueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsNotificationUnsubRef = useRef<(() => void) | null>(null);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeEngineRef = useRef<VacEngineId>(activeEngine);
+  const prevEngineRef = useRef<VacEngineId>(activeEngine);
+  const currentFrameRef = useRef<number>(currentFrame);
   const refDiffCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const refRoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const refVideoRef = useRef<HTMLVideoElement | null>(null);
   const scrubCtrlRef = useRef<ReturnType<typeof createScrubDiffController> | null>(null);
   const visGuardRef = useRef<ReturnType<typeof createVisibilityGuard> | null>(null);
+
+  useEffect(() => {
+    activeEngineRef.current = activeEngine;
+  }, [activeEngine]);
+
+  useEffect(() => {
+    currentFrameRef.current = currentFrame;
+  }, [currentFrame]);
 
   // Live M4 Studio Telemetry (HB17, HB12, HB18, Earshot BS.1770 / HB19)
   const {
@@ -301,22 +339,6 @@ export function App() {
     return () => ctrl.abort();
   }, [leftTab, templateQuery, discovery?.port]);
 
-  // Keyboard shortcuts for Apple × Antigravity shell drawers (Ctrl+B / Ctrl+Alt+B)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        if (e.altKey) {
-          setRightDrawerOpen((prev) => !prev);
-        } else {
-          setLeftDrawerOpen((prev) => !prev);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
   const handleSeek = useCallback(
     (frame: number) => {
       const bounded = Math.max(0, Math.min(totalFramesRef.current - 1, frame));
@@ -350,6 +372,130 @@ export function App() {
     }
   }, [isPlaying]);
 
+  // Engine-Synced Timeline: when activeEngine changes, sync totalFrames & clamp playhead safely
+  useEffect(() => {
+    if (prevEngineRef.current === activeEngine) return;
+    prevEngineRef.current = activeEngine;
+    const nextIR = motionIRByEngine[activeEngine];
+    const nextTotal = Math.max(1, nextIR.meta.totalDurationFrames || 900);
+    totalFramesRef.current = nextTotal;
+    setTotalFrames(nextTotal);
+    audioClockRef.current?.setTotalFrames(nextTotal);
+    setSelectedSceneId((prev) =>
+      prev && nextIR.tracks.scenes.some((s) => s.id === prev) ? prev : null
+    );
+    const clampedFrame = Math.max(0, Math.min(nextTotal - 1, currentFrameRef.current));
+    if (clampedFrame !== currentFrameRef.current) {
+      handleSeek(clampedFrame);
+    }
+  }, [activeEngine, motionIRByEngine, handleSeek]);
+
+  // Measure Center Stage host container so 16:9 / 9:16 / 1:1 / 4:5 fit cleanly with zero overflow
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el) return;
+    const updateBounds = () => {
+      setStageBounds({ width: el.clientWidth, height: el.clientHeight });
+    };
+    updateBounds();
+    const ro = new ResizeObserver(updateBounds);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isStageFullscreen, isFallbackFullscreen, leftDrawerOpen, rightDrawerOpen]);
+
+  // Sync native browser Fullscreen API state with React state
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const isNativeFs = document.fullscreenElement === stageContainerRef.current;
+      if (isNativeFs) {
+        setIsStageFullscreen(true);
+        setIsFallbackFullscreen(false);
+      } else {
+        setIsStageFullscreen((prev) => (isFallbackFullscreen ? prev : false));
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, [isFallbackFullscreen]);
+
+  const handleToggleStageFullscreen = useCallback(async () => {
+    if (isStageFullscreen) {
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // Ignore exit errors and reset local state
+        }
+      }
+      setIsFallbackFullscreen(false);
+      setIsStageFullscreen(false);
+      return;
+    }
+
+    const el = stageContainerRef.current;
+    if (el && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        if (document.fullscreenElement === el) {
+          setIsStageFullscreen(true);
+          setIsFallbackFullscreen(false);
+          return;
+        }
+      } catch {
+        // Headless/sandboxed fullscreen unavailable -> graceful CSS overlay fallback
+      }
+    }
+    setIsFallbackFullscreen(true);
+    setIsStageFullscreen(true);
+  }, [isStageFullscreen]);
+
+  // Keyboard shortcuts: Ctrl+B / Ctrl+Alt+B drawers, Space play/pause (input-guarded), ArrowLeft/Right step, Escape fallback fullscreen
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        if (e.altKey) {
+          setRightDrawerOpen((prev) => !prev);
+        } else {
+          setLeftDrawerOpen((prev) => !prev);
+        }
+        return;
+      }
+
+      if (e.key === 'Escape' && isFallbackFullscreen) {
+        e.preventDefault();
+        setIsFallbackFullscreen(false);
+        setIsStageFullscreen(false);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName?.toUpperCase() ?? '';
+      const isEditable =
+        tagName === 'INPUT' ||
+        tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' ||
+        Boolean(target?.isContentEditable);
+
+      if (isEditable || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        handleTogglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleSeek(Math.max(0, currentFrameRef.current - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleSeek(Math.min(totalFramesRef.current - 1, currentFrameRef.current + 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleTogglePlay, handleSeek, isFallbackFullscreen]);
+
   const handleBlockedOpaqueEdit = useCallback(
     (sceneId: string, reason: string) => {
       const hasMarker = reason.includes('OPAQUE_USER_CODE');
@@ -365,7 +511,9 @@ export function App() {
     (sceneId: string, newDurationFrames: number) => {
       const clampedDuration = Math.max(1, Math.round(newDurationFrames));
       const applyLocalSceneDuration = (durationToApply: number) => {
-        setMotionIR((prev) => {
+        const targetEngine = activeEngineRef.current;
+        setMotionIRByEngine((prevMap) => {
+          const prev = prevMap[targetEngine];
           const updatedScenes = prev.tracks.scenes.map((scene) =>
             scene.id === sceneId ? { ...scene, durationFrames: durationToApply } : scene
           );
@@ -374,14 +522,17 @@ export function App() {
             0
           );
           return {
-            ...prev,
-            meta: {
-              ...prev.meta,
-              totalDurationFrames: computedTotal > 0 ? computedTotal : prev.meta.totalDurationFrames
-            },
-            tracks: {
-              ...prev.tracks,
-              scenes: updatedScenes
+            ...prevMap,
+            [targetEngine]: {
+              ...prev,
+              meta: {
+                ...prev.meta,
+                totalDurationFrames: computedTotal > 0 ? computedTotal : prev.meta.totalDurationFrames
+              },
+              tracks: {
+                ...prev.tracks,
+                scenes: updatedScenes
+              }
             }
           };
         });
@@ -863,30 +1014,37 @@ export function App() {
         if (notification.method === 'project.fileChanged') {
           const incomingIR = notification.params?.motionIR;
           if (incomingIR && Array.isArray(incomingIR?.tracks?.scenes)) {
-            setMotionIR((prev) => ({
-              ...prev,
-              meta: {
-                ...prev.meta,
-                projectId: incomingIR.meta?.projectId ?? prev.meta.projectId,
-                totalDurationFrames:
-                  typeof incomingIR.meta?.totalDurationFrames === 'number' &&
-                  incomingIR.meta.totalDurationFrames > 0
-                    ? incomingIR.meta.totalDurationFrames
-                    : prev.meta.totalDurationFrames
-              },
-              tracks: {
-                ...prev.tracks,
-                scenes: incomingIR.tracks.scenes,
-                fragments:
-                  Array.isArray(incomingIR.tracks.fragments) && incomingIR.tracks.fragments.length > 0
-                    ? incomingIR.tracks.fragments
-                    : prev.tracks.fragments,
-                audioCues:
-                  Array.isArray(incomingIR.tracks.audioCues) && incomingIR.tracks.audioCues.length > 0
-                    ? incomingIR.tracks.audioCues
-                    : prev.tracks.audioCues
-              }
-            }));
+            const targetEngine = activeEngineRef.current;
+            setMotionIRByEngine((prevMap) => {
+              const prev = prevMap[targetEngine];
+              return {
+                ...prevMap,
+                [targetEngine]: {
+                  ...prev,
+                  meta: {
+                    ...prev.meta,
+                    projectId: incomingIR.meta?.projectId ?? prev.meta.projectId,
+                    totalDurationFrames:
+                      typeof incomingIR.meta?.totalDurationFrames === 'number' &&
+                      incomingIR.meta.totalDurationFrames > 0
+                        ? incomingIR.meta.totalDurationFrames
+                        : prev.meta.totalDurationFrames
+                  },
+                  tracks: {
+                    ...prev.tracks,
+                    scenes: incomingIR.tracks.scenes,
+                    fragments:
+                      Array.isArray(incomingIR.tracks.fragments) && incomingIR.tracks.fragments.length > 0
+                        ? incomingIR.tracks.fragments
+                        : prev.tracks.fragments,
+                    audioCues:
+                      Array.isArray(incomingIR.tracks.audioCues) && incomingIR.tracks.audioCues.length > 0
+                        ? incomingIR.tracks.audioCues
+                        : prev.tracks.audioCues
+                  }
+                }
+              };
+            });
             setAstSyncStatus('CLEAN');
           }
         }
@@ -923,6 +1081,33 @@ export function App() {
     const hh = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
     return `${hh}:${mm}:${ss}:${ff}`;
   };
+
+  const stageAspectSpec = STAGE_ASPECT_SPECS[aspectRatio];
+  const fittedStageStyle: React.CSSProperties = (() => {
+    const baseStyle: React.CSSProperties = {
+      aspectRatio: stageAspectSpec.cssRatio,
+      maxWidth: '100%',
+      maxHeight: '100%',
+      border: '1px solid var(--vac-border-strong, rgba(255, 255, 255, 0.14))'
+    };
+    if (stageBounds.width > 0 && stageBounds.height > 0) {
+      const padX = 40;
+      const padY = 72;
+      const rawAvailW = Math.max(120, stageBounds.width - padX);
+      const availW = isStageFullscreen ? rawAvailW : Math.min(896, rawAvailW);
+      const availH = Math.max(120, stageBounds.height - padY);
+      const targetRatio = stageAspectSpec.ratio;
+      if (availW / availH > targetRatio) {
+        const fittedH = Math.floor(availH);
+        const fittedW = Math.floor(fittedH * targetRatio);
+        return { ...baseStyle, width: `${fittedW}px`, height: `${fittedH}px` };
+      }
+      const fittedW = Math.floor(availW);
+      const fittedH = Math.floor(fittedW / targetRatio);
+      return { ...baseStyle, width: `${fittedW}px`, height: `${fittedH}px` };
+    }
+    return { ...baseStyle, width: '100%', maxWidth: '56rem' };
+  })();
 
   return (
     <div
@@ -977,7 +1162,7 @@ export function App() {
             if (sceneId) setSelectedSceneId(sceneId);
             handleSeek(frame);
           }}
-          resolutionLabel="1920×1080"
+          resolutionLabel={stageAspectSpec.label.replace(/\s+/g, '')}
           fps={fps}
           astSyncStatus={astSyncStatus}
           projectName={motionIR.meta.projectId}
@@ -1006,15 +1191,15 @@ export function App() {
         >
           {/* Compact Stage Info Strip */}
           <div
-            className="h-8 px-3.5 flex items-center justify-between text-[11px] shrink-0"
+            className="h-8 px-3.5 flex items-center justify-between text-[11px] shrink-0 gap-2"
             style={{
               backgroundColor: 'var(--vac-bg-surface, #14161B)',
               borderBottom: '1px solid var(--vac-border-hairline, rgba(255, 255, 255, 0.08))',
               color: 'var(--vac-text-secondary, #A1A1AA)'
             }}
           >
-            <div className="flex items-center gap-3 min-w-0 truncate">
-              <span className="font-mono vac-tabular text-white/85">1920 × 1080</span>
+            <div className="flex items-center gap-2.5 min-w-0 truncate">
+              <span className="font-mono vac-tabular text-white/85">{stageAspectSpec.label}</span>
               <span className="text-white/25">·</span>
               <span className="font-mono" style={{ color: 'var(--vac-accent-green, #30D158)' }}>
                 bt.709
@@ -1022,7 +1207,42 @@ export function App() {
               <span className="text-white/25 hidden sm:inline">·</span>
               <span className="font-mono vac-tabular hidden sm:inline">{fps} fps</span>
             </div>
+
             <div className="flex items-center gap-2 shrink-0">
+              {/* Apple-style Segmented Aspect Ratio Switcher */}
+              <div
+                data-testid="vac-aspect-ratio-switcher"
+                role="group"
+                aria-label={t('stage.aspectRatio')}
+                className="h-6 p-0.5 rounded-md flex items-center gap-0.5 text-[10.5px] font-mono"
+                style={{
+                  backgroundColor: 'var(--vac-bg-canvas, #0D0E11)',
+                  border: '1px solid var(--vac-border-hairline, rgba(255, 255, 255, 0.08))'
+                }}
+              >
+                {STAGE_ASPECT_RATIOS.map((ratio) => {
+                  const active = aspectRatio === ratio;
+                  const spec = STAGE_ASPECT_SPECS[ratio];
+                  return (
+                    <button
+                      key={ratio}
+                      type="button"
+                      data-testid={`aspect-btn-${ratio}`}
+                      aria-pressed={active}
+                      onClick={() => setAspectRatio(ratio)}
+                      title={t(spec.titleKey)}
+                      className="h-5 px-1.5 rounded transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--vac-accent-blue, #0A84FF)' : 'transparent',
+                        color: active ? '#FFFFFF' : 'var(--vac-text-secondary, #A1A1AA)'
+                      }}
+                    >
+                      {ratio}
+                    </button>
+                  );
+                })}
+              </div>
+
               <DiffOverlayBadge activeEngine={activeEngine} />
               <button
                 type="button"
@@ -1043,73 +1263,86 @@ export function App() {
             </div>
           </div>
 
-          {/* Zone 3A: Upper 16:9 Stage with Floating Frosted-Glass Apple Transport Capsule */}
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 pt-4 pb-14 overflow-hidden relative">
+          {/* Zone 3A: Upper Responsive Stage with Floating Frosted-Glass Apple Transport Capsule */}
+          <div
+            ref={stageContainerRef}
+            data-testid="vac-stage-container"
+            data-fullscreen={String(isStageFullscreen)}
+            className={
+              isFallbackFullscreen
+                ? 'fixed inset-0 z-50 bg-[#0D0E11] flex flex-col items-center justify-center px-5 pt-4 pb-14 overflow-hidden'
+                : 'flex-1 min-h-0 flex flex-col items-center justify-center px-5 pt-4 pb-14 overflow-hidden relative'
+            }
+          >
             <div
-              data-testid="vac-canvas-ready"
-              className="relative aspect-video w-full max-w-4xl bg-black rounded-xl shadow-2xl flex items-center justify-center overflow-hidden"
-              style={{
-                maxHeight: '100%',
-                border: '1px solid var(--vac-border-strong, rgba(255, 255, 255, 0.14))'
-              }}
+              data-testid="vac-stage-viewport"
+              data-aspect-ratio={aspectRatio}
+              className="relative bg-black rounded-xl shadow-2xl flex items-center justify-center overflow-hidden transition-[width,height] duration-150"
+              style={fittedStageStyle}
             >
-              {/* Safe Guides Overlay */}
-              {showSafeGuides && (
-                <div className="absolute inset-0 pointer-events-none z-20">
-                  <div className="absolute inset-[5%] border border-dashed border-blue-500/25" />
-                  <div className="absolute inset-[10%] border border-dashed border-amber-500/25" />
-                  <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/10" />
-                  <div className="absolute top-1/2 left-0 right-0 h-px bg-white/10" />
-                </div>
-              )}
-
-              {/* Engine Switcher Stage Container */}
-              <Suspense
-                fallback={
-                  <div className="w-full h-full flex items-center justify-center bg-black/60 text-slate-400 font-mono text-xs">
-                    <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping mr-2" />
-                    {t('stage.loadingEngine')}
-                  </div>
-                }
+              <div
+                data-testid="vac-canvas-ready"
+                className="relative w-full h-full flex items-center justify-center overflow-hidden"
               >
-                {engineReady && activeEngine === 'remotion' && (
-                  <RemotionHost
-                    isPlaying={isPlaying}
-                    onFrameUpdate={setCurrentFrame}
-                  />
+                {/* Safe Guides Overlay */}
+                {showSafeGuides && (
+                  <div className="absolute inset-0 pointer-events-none z-20">
+                    <div className="absolute inset-[5%] border border-dashed border-blue-500/25" />
+                    <div className="absolute inset-[10%] border border-dashed border-amber-500/25" />
+                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/10" />
+                    <div className="absolute top-1/2 left-0 right-0 h-px bg-white/10" />
+                  </div>
                 )}
 
-                {engineReady && activeEngine === 'hyperframes' && (
-                  <HyperFramesHost
+                {/* Engine Switcher Stage Container */}
+                <Suspense
+                  fallback={
+                    <div className="w-full h-full flex items-center justify-center bg-black/60 text-slate-400 font-mono text-xs">
+                      <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping mr-2" />
+                      {t('stage.loadingEngine')}
+                    </div>
+                  }
+                >
+                  {engineReady && activeEngine === 'remotion' && (
+                    <RemotionHost
+                      isPlaying={isPlaying}
+                      onFrameUpdate={setCurrentFrame}
+                    />
+                  )}
+
+                  {engineReady && activeEngine === 'hyperframes' && (
+                    <HyperFramesHost
+                      currentFrame={currentFrame}
+                      isPlaying={isPlaying}
+                      onFrameUpdate={setCurrentFrame}
+                    />
+                  )}
+                </Suspense>
+
+                {activeEngine === 'motion2code' && (
+                  <VectorHost
                     currentFrame={currentFrame}
+                    fps={fps}
+                    totalFrames={totalFrames}
                     isPlaying={isPlaying}
-                    onFrameUpdate={setCurrentFrame}
                   />
                 )}
-              </Suspense>
 
-              {activeEngine === 'motion2code' && (
-                <VectorHost
-                  currentFrame={currentFrame}
-                  fps={fps}
-                  totalFrames={totalFrames}
-                  isPlaying={isPlaying}
-                />
-              )}
-
-              {showSplitDiff && (
-                <SplitDiffView
-                  currentFrame={currentFrame}
-                  refCanvasSelector="#vac-ref-diff-canvas"
-                  refCanvasRef={refDiffCanvasRef}
-                  onClose={() => setShowSplitDiff(false)}
-                />
-              )}
+                {showSplitDiff && (
+                  <SplitDiffView
+                    currentFrame={currentFrame}
+                    refCanvasSelector="#vac-ref-diff-canvas"
+                    refCanvasRef={refDiffCanvasRef}
+                    onClose={() => setShowSplitDiff(false)}
+                  />
+                )}
+              </div>
             </div>
 
             {/* Floating Frosted-Glass Apple Transport Capsule */}
             <div
               data-testid="vac-floating-transport"
+              data-playing={String(isPlaying)}
               className="vac-glass absolute bottom-3 left-1/2 -translate-x-1/2 h-9 px-2.5 rounded-full flex items-center gap-2 z-20 shadow-xl"
             >
               <div className="flex items-center gap-0.5">
@@ -1164,6 +1397,25 @@ export function App() {
                   {currentFrame}f
                 </span>
               </div>
+
+              <div className="h-4 w-px bg-white/10" />
+
+              <button
+                type="button"
+                data-testid="vac-stage-fullscreen-btn"
+                data-fullscreen={String(isStageFullscreen)}
+                aria-pressed={isStageFullscreen}
+                onClick={() => void handleToggleStageFullscreen()}
+                className="w-7 h-7 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                title={isStageFullscreen ? t('stage.exitFullscreen') : t('stage.fullscreen')}
+                aria-label={isStageFullscreen ? t('stage.exitFullscreen') : t('stage.fullscreen')}
+              >
+                {isStageFullscreen ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
           </div>
 
@@ -1177,6 +1429,7 @@ export function App() {
             onSeek={handleSeek}
             audioClock={audioClockRef.current}
             motionIR={motionIR}
+            activeEngine={activeEngine}
             onMutateSceneDuration={handleMutateSceneDuration}
             onBlockedOpaqueEdit={handleBlockedOpaqueEdit}
             hb12Warning={hb12Warning}
@@ -1204,7 +1457,7 @@ export function App() {
           }}
           currentFrame={currentFrame}
           fps={fps}
-          resolution={{ width: 1920, height: 1080 }}
+          resolution={{ width: stageAspectSpec.width, height: stageAspectSpec.height }}
           hudSnapshot={hudSnapshot}
           hb17={hb17}
           hb12={hb12}
