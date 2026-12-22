@@ -1,0 +1,321 @@
+{
+  "suiteId": "M3-HUD-MOTION-GATES",
+  "testCases": [
+    "TC-HUD-01",
+    "TC-HUD-02",
+    "TC-HUD-03"
+  ],
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.0 §8.6)",
+  "evaluatedAt": "2026-12-22T04:55:01.970Z",
+  "results": {
+    "tcHud01_HB17": {
+      "verdict": "PASSED",
+      "canonicalPeakOvershootPx": 50.7633,
+      "analyticalExpectedOvershootPx": 51.0716,
+      "evaluationTimeMs": 0.1384,
+      "cases": [
+        {
+          "name": "HB17_positive_canonical_damping4_stiffness200",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "exportLocked": true,
+            "hudIndicatorColor": "RED",
+            "peakOvershootPx": 50.7633,
+            "analyticalExpectedOvershootPx": 51.0716,
+            "overshootAnalyticalErr": 0.3083,
+            "velocityReversalCount": 8,
+            "evaluationTimeMs": 0.1384,
+            "recommendedFix": {
+              "damping": 20,
+              "mass": 1,
+              "criticalDamping": 28.284,
+              "dampingRatioCurrent": 0.1414
+            },
+            "message": "HB17 违规：检测到文本图层弹簧反向震颤"
+          }
+        },
+        {
+          "name": "HB17_negative_critically_damped_damping20_stiffness100",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exportLocked": false,
+            "peakOvershootPx": 0,
+            "velocityReversalCount": 0
+          }
+        },
+        {
+          "name": "HB17_negative_overdamped_damping30_stiffness200",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "peakOvershootPx": 0,
+            "velocityReversalCount": 0
+          }
+        },
+        {
+          "name": "HB17_boundary_1.49px_pass_vs_1.51px_fail",
+          "passed": true,
+          "details": {
+            "below149Violated": false,
+            "below149PeakPx": 1.49,
+            "above151Violated": true,
+            "above151PeakPx": 1.51
+          }
+        },
+        {
+          "name": "HB17_hardening_rejects_nan_and_infinity_samples",
+          "passed": true,
+          "details": {
+            "nanViolated": true,
+            "nanFrame": 2,
+            "infViolated": true,
+            "infFrame": 1
+          }
+        },
+        {
+          "name": "HB17_hardening_catches_monotonic_hold_overshoot",
+          "passed": true,
+          "details": {
+            "posViolated": true,
+            "posPeakPx": 5,
+            "posReversals": 0,
+            "negViolated": true,
+            "negPeakPx": 5,
+            "negReversals": 0
+          }
+        }
+      ]
+    },
+    "tcHud02_HB12": {
+      "verdict": "PASSED",
+      "isolatedIconRawPixelRatio": 0.004823,
+      "sparse42OccupancyPercent": 42,
+      "balanced78OccupancyPercent": 78,
+      "frame1080pEvalTimeMs": 145.0445,
+      "cases": [
+        {
+          "name": "HB12_positive_isolated_100x100_icon_frames_180_240",
+          "passed": true,
+          "details": {
+            "activePixelCount": 10000,
+            "rawActivePixelRatio": 0.004823,
+            "expectedRawPixelRatio": 0.004823,
+            "occupancyPercent": 4,
+            "windowStartFrame": 180,
+            "windowEndFrame": 240,
+            "warningBandColor": "YELLOW",
+            "message": "HB12 违规：画面充实度过低（4%），违反 Bento 栅格平衡准则",
+            "frameEvalTimeMs": 145.0445
+          }
+        },
+        {
+          "name": "HB12_positive_sparse_42pct_bento_grid",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "occupancyPercent": 42,
+            "occupiedCellCount": 42,
+            "rawActivePixelRatio": 0.248403,
+            "message": "HB12 违规：画面充实度过低（42%），违反 Bento 栅格平衡准则"
+          }
+        },
+        {
+          "name": "HB12_negative_balanced_78pct_bento_grid",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "occupancyPercent": 78,
+            "occupiedCellCount": 78,
+            "rawActivePixelRatio": 0.461319
+          }
+        },
+        {
+          "name": "HB12_boundary_69pct_fail_vs_70pct_pass",
+          "passed": true,
+          "details": {
+            "pct69Violated": true,
+            "pct69Occupancy": 69,
+            "pct70Violated": false,
+            "pct70Occupancy": 70
+          }
+        },
+        {
+          "name": "HB12_positive_blank_monochrome_frame_zero_fullness",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "activePixelCount": 0,
+            "occupancyRatio": 0,
+            "estimatedBackgroundRgb": {
+              "r": 18,
+              "g": 22,
+              "b": 30
+            }
+          }
+        },
+        {
+          "name": "HB12_hardening_smooth_gradient_empty_canvas_warns",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "occupancyPercent": 0,
+            "activePixelCount": 0
+          }
+        },
+        {
+          "name": "HB12_hardening_6pct_salt_pepper_noise_rejected",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "occupancyPercent": 0,
+            "activePixelCount": 1178
+          }
+        },
+        {
+          "name": "HB12_hardening_1px_thin_grid_rejected",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "occupancyPercent": 0,
+            "activePixelCount": 25769
+          }
+        },
+        {
+          "name": "HB12_hardening_full_bleed_textured_photo_passes",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "occupancyPercent": 100,
+            "occupiedCellCount": 100
+          }
+        }
+      ]
+    },
+    "tcHud03_HB18": {
+      "verdict": "PASSED",
+      "static60ExitCode": 18,
+      "static60ExitCodeName": "EXIT_CODE_HB18_LIVING_HOLD_VIOLATION",
+      "boundary29MaxStaticRun": 29,
+      "boundary30MaxStaticRun": 30,
+      "livingHoldMaxStaticRun": 2,
+      "cases": [
+        {
+          "name": "HB18_positive_60_frame_static_dead_hold",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "exitCode": 18,
+            "exitCodeName": "EXIT_CODE_HB18_LIVING_HOLD_VIOLATION",
+            "maxConsecutiveStaticFrames": 60,
+            "deadHoldWindows": [
+              {
+                "startFrame": 10,
+                "endFrame": 69,
+                "consecutiveStaticFrames": 60,
+                "maxTransitionDiff": 0
+              }
+            ],
+            "remediationGuidance": "检测到 60 帧死滞驻留，必须施加 0.3~1.0 px/frame 鲜活漂移或摄像机景深缓慢推进",
+            "evaluationTimeMs": 2448.9444
+          }
+        },
+        {
+          "name": "HB18_boundary_29_static_frames_pass",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exitCode": 0,
+            "maxConsecutiveStaticFrames": 29,
+            "deadHoldWindowsCount": 0
+          }
+        },
+        {
+          "name": "HB18_boundary_30_static_frames_fail",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "exitCode": 18,
+            "exitCodeName": "EXIT_CODE_HB18_LIVING_HOLD_VIOLATION",
+            "maxConsecutiveStaticFrames": 30,
+            "deadHoldWindows": [
+              {
+                "startFrame": 5,
+                "endFrame": 34,
+                "consecutiveStaticFrames": 30,
+                "maxTransitionDiff": 0
+              }
+            ]
+          }
+        },
+        {
+          "name": "HB18_negative_living_hold_0.5px_per_frame_drift",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exitCode": 0,
+            "maxConsecutiveStaticFrames": 2,
+            "meanFrameDelta": 0.018006
+          }
+        },
+        {
+          "name": "HB18_hardening_1lsb_single_pixel_blink_evasion_caught",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "exitCode": 18,
+            "maxConsecutiveStaticFrames": 60
+          }
+        },
+        {
+          "name": "HB18_adversarial_1080p_visible_4x4_alpha_delta_not_static",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exitCode": 0,
+            "maxConsecutiveStaticFrames": 10,
+            "toggleFrame10PerceptualChangedPixels": 16
+          }
+        },
+        {
+          "name": "HB18_hardening_frameIndex_gap_and_monotonicity",
+          "passed": true,
+          "details": {
+            "violated": true,
+            "maxConsecutiveStaticFrames": 30,
+            "frameGapCount": 2,
+            "maxFrameGap": 14,
+            "nonMonotonicRejected": true
+          }
+        }
+      ]
+    },
+    "hudSnapshotIntegration": {
+      "verdict": "PASSED",
+      "cases": [
+        {
+          "name": "HUD_snapshot_aggregates_all_violations_and_locks_export",
+          "passed": true,
+          "details": {
+            "exportLocked": true,
+            "preflightExitCode": 18,
+            "alertCount": 3
+          }
+        },
+        {
+          "name": "HUD_snapshot_clean_when_all_gates_pass",
+          "passed": true,
+          "details": {
+            "exportLocked": false,
+            "preflightExitCode": 0,
+            "alertCount": 0
+          }
+        }
+      ]
+    }
+  },
+  "totalSubCases": 24,
+  "passedSubCases": 24,
+  "verdict": "PASSED"
+}
