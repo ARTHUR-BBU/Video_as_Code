@@ -37,8 +37,8 @@
       "bytes": 7247
     },
     "run_full_blind_audit.py": {
-      "sha256": "88dfa26289167dde685b79baa1aaaa9147cd3e34565fadd9822dfa28360c5a38",
-      "bytes": 21239
+      "sha256": "671fff34432e6bcd5b12470da44b32d89c21f85ac1a1b5e5f493210ad8bd21ed",
+      "bytes": 22142
     },
     "create_blind_test_assets.py": {
       "sha256": "9651b960e7d0e55ce4c0e316e3605d0e5a3ff53fd1534eb29ca3be97c9e07087",
