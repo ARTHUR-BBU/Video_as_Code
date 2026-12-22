@@ -1,0 +1,3565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VAC Studio — Bronze_Heritage_60fps.vac</title>
+  <style>
+    :root {
+      --bg-canvas: #0D0E11;
+      --bg-panel: #14161B;
+      --bg-elevated: #1C1F26;
+      --bg-elevated-2: #242833;
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.095);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text-primary: #F5F7FA;
+      --text-secondary: #A1A7B3;
+      --text-tertiary: #6B7280;
+
+      --apple-blue: #0A84FF;
+      --apple-blue-soft: rgba(10, 132, 255, 0.16);
+      --apple-green: #30D158;
+      --apple-green-soft: rgba(48, 209, 88, 0.15);
+      --apple-yellow: #FFD60A;
+      --apple-yellow-soft: rgba(255, 214, 10, 0.16);
+      --apple-red: #FF453A;
+      --apple-red-soft: rgba(255, 69, 58, 0.16);
+      --apple-purple: #BF5AF2;
+      --bronze: #D4A36A;
+      --bronze-soft: rgba(212, 163, 106, 0.18);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', system-ui, sans-serif;
+      --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 12px;
+      --radius-pill: 999px;
+
+      --glass-bg: rgba(22, 25, 32, 0.78);
+      --glass-border: rgba(255, 255, 255, 0.11);
+      --shadow-elevated: 0 18px 48px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      line-height: 1.4;
+      user-select: none;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    /* App Shell */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-canvas);
+    }
+
+    /* ==================== ZONE 1: TOP UNIFIED COMMAND BAR (48px) ==================== */
+    .topbar {
+      height: 48px;
+      min-height: 48px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+      z-index: 30;
+    }
+
+    .topbar-left, .topbar-center, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: 4px;
+    }
+    .tl-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      opacity: 0.92;
+    }
+    .tl-red { background: #FF5F56; }
+    .tl-yellow { background: #FFBD2E; }
+    .tl-green { background: #27C93F; }
+
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .brand-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #2A2F3D 0%, #171A21 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    .project-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+    .project-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--bronze);
+      box-shadow: 0 0 8px rgba(212, 163, 106, 0.6);
+    }
+    .project-pill span.sub {
+      color: var(--text-tertiary);
+      font-size: 11px;
+    }
+
+    .icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .icon-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .icon-btn.active {
+      background: var(--bg-active);
+      color: var(--text-primary);
+      border-color: var(--border);
+    }
+
+    /* Segmented Engine Switcher */
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .segmented button {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .segmented button:hover {
+      color: var(--text-primary);
+    }
+    .segmented button.active {
+      background: var(--bg-elevated-2);
+      color: var(--text-primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0.5px 0 rgba(255, 255, 255, 0.08) inset;
+    }
+
+    /* Split Diff Toggle Pill */
+    .pill-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .pill-toggle:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+    .pill-toggle.active {
+      background: var(--apple-blue-soft);
+      border-color: rgba(10, 132, 255, 0.45);
+      color: #66B2FF;
+    }
+
+    /* Master Clock Badge */
+    .clock-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(48, 209, 88, 0.08);
+      border: 1px solid rgba(48, 209, 88, 0.22);
+      color: var(--apple-green);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .clock-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--apple-green);
+    }
+    .clock-dot.pulsing {
+      animation: pulseDot 1.2s ease-in-out infinite;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    /* Scenario Switcher */
+    .scenario-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .scenario-select {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 28px;
+      padding: 0 26px 0 10px;
+      border-radius: 7px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .scenario-select:hover, .scenario-select:focus {
+      border-color: var(--border-strong);
+    }
+    .scenario-select option {
+      background: #181B22;
+      color: var(--text-primary);
+    }
+    .scenario-chevron {
+      position: absolute;
+      right: 8px;
+      pointer-events: none;
+      color: var(--text-tertiary);
+    }
+
+    /* Primary Export Button */
+    .export-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: var(--apple-blue);
+      color: #FFFFFF;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      box-shadow: 0 2px 10px rgba(10, 132, 255, 0.35);
+    }
+    .export-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-0.5px);
+    }
+    .export-btn.blocked {
+      background: var(--apple-red);
+      box-shadow: 0 2px 12px rgba(255, 69, 58, 0.38);
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+
+    /* ==================== MAIN 3-COLUMN WORKSPACE ==================== */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* ==================== ZONE 2: LEFT RAIL (44px) + DRAWER (256px) ==================== */
+    .activity-rail {
+      width: 44px;
+      min-width: 44px;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 0;
+      gap: 6px;
+      z-index: 10;
+    }
+    .rail-btn {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .rail-btn:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
+    .rail-btn.active {
+      color: var(--text-primary);
+      background: var(--bg-active);
+    }
+    .rail-btn.active::before {
+      content: '';
+      position: absolute;
+      left: -5px;
+      top: 8px;
+      bottom: 8px;
+      width: 2.5px;
+      border-radius: 999px;
+      background: var(--apple-blue);
+    }
+
+    .left-drawer {
+      width: 256px;
+      min-width: 256px;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width 0.2s ease, min-width 0.2s ease, opacity 0.15s ease;
+    }
+    .left-drawer.collapsed {
+      width: 0;
+      min-width: 0;
+      border-right: none;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .drawer-header {
+      height: 38px;
+      min-height: 38px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .left-pane { display: none; flex-direction: column; gap: 10px; height: 100%; }
+    .left-pane.active { display: flex; }
+
+    /* Explorer Tree */
+    .tree-group-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-tertiary);
+      padding: 4px 6px 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .scene-tree {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .tree-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.14s ease;
+      gap: 6px;
+    }
+    .tree-item:hover {
+      background: var(--bg-hover);
+    }
+    .tree-item.active {
+      background: var(--apple-blue-soft);
+      border-color: rgba(10, 132, 255, 0.35);
+    }
+    .tree-item-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .scene-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 2.5px;
+      flex-shrink: 0;
+    }
+    .tree-item-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tree-item-meta {
+      font-size: 10.5px;
+      color: var(--text-tertiary);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .badge-mdz {
+      background: rgba(10, 132, 255, 0.14);
+      color: #66B2FF;
+      border: 1px solid rgba(10, 132, 255, 0.25);
+    }
+    .badge-opaque {
+      background: var(--apple-red-soft);
+      color: #FF6961;
+      border: 1px solid rgba(255, 69, 58, 0.32);
+    }
+    .badge-pass {
+      background: var(--apple-green-soft);
+      color: var(--apple-green);
+      border: 1px solid rgba(48, 209, 88, 0.28);
+    }
+    .badge-warn {
+      background: var(--apple-yellow-soft);
+      color: var(--apple-yellow);
+      border: 1px solid rgba(255, 214, 10, 0.32);
+    }
+    .badge-block {
+      background: var(--apple-red-soft);
+      color: var(--apple-red);
+      border: 1px solid rgba(255, 69, 58, 0.35);
+    }
+
+    .spec-card {
+      margin-top: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .spec-row strong {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    /* Armory */
+    .search-input {
+      width: 100%;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.28);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: rgba(10, 132, 255, 0.5);
+    }
+    .cat-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .cat-pill {
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .cat-pill.active {
+      background: var(--apple-blue-soft);
+      border-color: rgba(10, 132, 255, 0.45);
+      color: #66B2FF;
+    }
+    .armory-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .armory-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 8px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .armory-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-elevated-2);
+      transform: translateY(-1px);
+    }
+    .armory-thumb {
+      height: 54px;
+      border-radius: 7px;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      position: relative;
+      overflow: hidden;
+    }
+    .armory-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .armory-sub {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      margin-top: 2px;
+    }
+
+    /* Earshot Panel */
+    .earshot-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lufs-big {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    .lufs-num {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+    }
+    .lufs-unit {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-left: 3px;
+    }
+    .meter-bar-track {
+      height: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .meter-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease, background 0.25s ease;
+    }
+    .cue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid var(--border);
+      gap: 6px;
+    }
+    .cue-name {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+    .cue-meta {
+      font-size: 10.5px;
+      color: var(--text-tertiary);
+    }
+    .audition-btn {
+      border: 1px solid rgba(10, 132, 255, 0.35);
+      background: var(--apple-blue-soft);
+      color: #66B2FF;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      white-space: nowrap;
+    }
+    .audition-btn:hover {
+      background: var(--apple-blue);
+      color: #FFFFFF;
+    }
+
+    /* ==================== ZONE 3: CENTER PRIMARY WORKSPACE ==================== */
+    .center-workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background: var(--bg-canvas);
+      position: relative;
+    }
+
+    /* Upper 16:9 Stage */
+    .stage-area {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 18px 22px 58px;
+      background: radial-gradient(circle at 50% 42%, rgba(212, 163, 106, 0.045) 0%, rgba(13, 14, 17, 1) 68%);
+      overflow: hidden;
+    }
+
+    .stage-viewport {
+      position: relative;
+      width: 100%;
+      max-width: 860px;
+      max-height: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      background: #08090C;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(0, 0, 0, 0.4);
+    }
+
+    #stageCanvas, #diffCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #diffCanvas {
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .stage-viewport.diff-active #diffCanvas {
+      opacity: 1;
+    }
+
+    /* Stage Top Overlay Pills */
+    .stage-hud-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .glass-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-primary);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Split Diff Curtain */
+    .diff-curtain-ui {
+      position: absolute;
+      inset: 0;
+      z-index: 8;
+      display: none;
+      pointer-events: none;
+    }
+    .stage-viewport.diff-active .diff-curtain-ui {
+      display: block;
+    }
+    .diff-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 14px rgba(10, 132, 255, 0.75);
+      pointer-events: auto;
+      cursor: ew-resize;
+    }
+    .diff-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: rgba(20, 22, 27, 0.9);
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      display: grid;
+      place-items: center;
+      color: #FFFFFF;
+      font-size: 11px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+    }
+    .diff-label-left, .diff-label-right {
+      position: absolute;
+      bottom: 12px;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      background: rgba(13, 14, 17, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      color: var(--text-primary);
+    }
+    .diff-label-left { left: 12px; }
+    .diff-label-right { right: 12px; color: #FFD60A; }
+
+    /* Floating Frosted-Glass Apple Transport Capsule */
+    .transport-capsule {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-elevated);
+      z-index: 12;
+    }
+    .tp-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .tp-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-primary);
+    }
+    .tp-btn.primary {
+      width: 28px;
+      height: 28px;
+      background: rgba(255, 255, 255, 0.94);
+      color: #0D0E11;
+    }
+    .tp-btn.primary:hover {
+      background: #FFFFFF;
+      transform: scale(1.04);
+    }
+    .tp-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .tp-timecode {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      min-width: 126px;
+      text-align: center;
+    }
+    .tp-fps {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.07);
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+    }
+
+    /* ==================== LOWER RIGID TIMELINE (232px) ==================== */
+    .timeline-dock {
+      height: 232px;
+      min-height: 232px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .timeline-toolbar {
+      height: 32px;
+      min-height: 32px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .timeline-toolbar-left, .timeline-toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .timeline-grid {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .track-headers {
+      width: 148px;
+      min-width: 148px;
+      border-right: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.15);
+      display: flex;
+      flex-direction: column;
+    }
+    .ruler-corner {
+      height: 26px;
+      border-bottom: 1px solid var(--border);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      font-size: 10px;
+      color: var(--text-tertiary);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    .track-label {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .track-label.scenes { height: 64px; }
+    .track-label.audio { height: 58px; }
+    .track-label.gates { flex: 1; border-bottom: none; }
+    .track-label-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .track-label-sub {
+      font-size: 9.5px;
+      color: var(--text-tertiary);
+      margin-top: 1px;
+      white-space: nowrap;
+    }
+
+    .tracks-viewport {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #101216;
+    }
+
+    /* Ruler */
+    .ruler {
+      height: 26px;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      cursor: ew-resize;
+      background: var(--bg-panel);
+    }
+    .ruler-tick {
+      position: absolute;
+      bottom: 0;
+      width: 1px;
+      background: rgba(255, 255, 255, 0.16);
+      pointer-events: none;
+    }
+    .ruler-tick.major {
+      height: 11px;
+      background: rgba(255, 255, 255, 0.3);
+    }
+    .ruler-tick.minor {
+      height: 5px;
+    }
+    .ruler-label {
+      position: absolute;
+      top: 3px;
+      transform: translateX(3px);
+      font-size: 9.5px;
+      color: var(--text-tertiary);
+      pointer-events: none;
+    }
+
+    /* Track Lanes */
+    .track-lane {
+      position: relative;
+      border-bottom: 1px solid var(--border);
+    }
+    .track-lane.scenes { height: 64px; padding: 8px 0; }
+    .track-lane.audio { height: 58px; }
+    .track-lane.gates { flex: 1; border-bottom: none; }
+
+    /* Scene Clips */
+    .scene-clip {
+      position: absolute;
+      top: 8px;
+      bottom: 8px;
+      border-radius: 8px;
+      padding: 6px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: box-shadow 0.15s, border-color 0.15s;
+    }
+    .scene-clip.selected {
+      border-color: rgba(255, 255, 255, 0.55);
+      box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.6), 0 6px 16px rgba(0, 0, 0, 0.35);
+    }
+    .scene-clip.opaque {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 69, 58, 0.16),
+        rgba(255, 69, 58, 0.16) 7px,
+        rgba(38, 24, 28, 0.72) 7px,
+        rgba(38, 24, 28, 0.72) 14px
+      );
+      border-color: rgba(255, 69, 58, 0.42);
+    }
+    .scene-clip.shake {
+      animation: clipShake 0.34s ease;
+    }
+    @keyframes clipShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-4px); }
+      40% { transform: translateX(4px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+    .clip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .clip-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .clip-frames {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.72);
+    }
+    .clip-resize-handle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 9px;
+      cursor: ew-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14));
+      transition: background 0.15s;
+    }
+    .clip-resize-handle:hover {
+      background: rgba(10, 132, 255, 0.55);
+    }
+    .clip-resize-handle::after {
+      content: '';
+      width: 2px;
+      height: 16px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.65);
+    }
+    .scene-clip.opaque .clip-resize-handle:hover {
+      background: rgba(255, 69, 58, 0.55);
+      cursor: not-allowed;
+    }
+
+    /* Audio Track SVG */
+    .audio-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .jcut-pill {
+      position: absolute;
+      top: 5px;
+      padding: 1.5px 6px;
+      border-radius: 4px;
+      background: rgba(10, 132, 255, 0.2);
+      border: 1px solid rgba(10, 132, 255, 0.45);
+      color: #7AC0FF;
+      font-size: 9.5px;
+      font-weight: 600;
+      pointer-events: none;
+    }
+
+    /* Gate Markers */
+    .gate-marker {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      font-size: 9.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: transform 0.14s ease;
+    }
+    .gate-marker:hover {
+      transform: translate(-50%, -50%) scale(1.06);
+    }
+
+    /* Playhead */
+    .playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 1.5px;
+      background: var(--apple-blue);
+      z-index: 20;
+      pointer-events: none;
+      box-shadow: 0 0 8px rgba(10, 132, 255, 0.7);
+    }
+    .playhead-head {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 11px;
+      height: 12px;
+      background: var(--apple-blue);
+      clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+    }
+
+    /* ==================== ZONE 4: RIGHT INSPECTOR & AI DIRECTOR (320px) ==================== */
+    .right-drawer {
+      width: 320px;
+      min-width: 320px;
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width 0.2s ease, min-width 0.2s ease, opacity 0.15s ease;
+    }
+    .right-drawer.collapsed {
+      width: 0;
+      min-width: 0;
+      border-left: none;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .right-tabs-wrap {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .right-tabs {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .right-tabs button {
+      font-size: 11px;
+      padding: 5px 4px;
+      white-space: nowrap;
+    }
+
+    .right-pane {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 12px;
+      gap: 10px;
+    }
+    .right-pane.active {
+      display: flex;
+    }
+
+    /* Anti-Slop HUD Cards */
+    .verdict-banner {
+      padding: 9px 11px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid rgba(48, 209, 88, 0.3);
+      background: rgba(48, 209, 88, 0.1);
+      color: var(--apple-green);
+    }
+    .verdict-banner.blocked {
+      border-color: rgba(255, 69, 58, 0.4);
+      background: rgba(255, 69, 58, 0.13);
+      color: #FF6961;
+    }
+    .verdict-banner.warning {
+      border-color: rgba(255, 214, 10, 0.38);
+      background: rgba(255, 214, 10, 0.12);
+      color: var(--apple-yellow);
+    }
+
+    .hud-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hud-card.blocker {
+      border-color: rgba(255, 69, 58, 0.48);
+      background: linear-gradient(180deg, rgba(255, 69, 58, 0.08) 0%, var(--bg-elevated) 100%);
+    }
+    .hud-card.warn {
+      border-color: rgba(255, 214, 10, 0.45);
+    }
+    .hud-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .hud-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .hud-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .spring-svg-box {
+      height: 82px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .slider-label strong {
+      color: var(--text-primary);
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+    }
+
+    .action-btn {
+      width: 100%;
+      height: 29px;
+      border-radius: 7px;
+      border: 1px solid rgba(10, 132, 255, 0.42);
+      background: var(--apple-blue-soft);
+      color: #70B8FF;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .action-btn:hover {
+      background: var(--apple-blue);
+      color: #FFFFFF;
+    }
+    .action-btn.subtle {
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-primary);
+    }
+    .action-btn.subtle:hover {
+      background: rgba(255, 255, 255, 0.11);
+    }
+
+    /* AI Director Chat */
+    .chat-thread {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      padding-right: 2px;
+    }
+    .chat-msg {
+      padding: 9px 11px;
+      border-radius: var(--radius-md);
+      font-size: 12px;
+      line-height: 1.45;
+      border: 1px solid var(--border);
+    }
+    .chat-msg.ai {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+    .chat-msg.user {
+      background: var(--apple-blue-soft);
+      border-color: rgba(10, 132, 255, 0.3);
+      color: #EBF5FF;
+      align-self: flex-end;
+      max-width: 90%;
+    }
+    .chat-msg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      margin-bottom: 4px;
+    }
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 4px;
+    }
+    .chip-btn {
+      padding: 5px 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .chip-btn:hover {
+      color: var(--text-primary);
+      border-color: rgba(10, 132, 255, 0.5);
+      background: var(--apple-blue-soft);
+    }
+    .chat-input-row {
+      display: flex;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+    .chat-input {
+      flex: 1;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.3);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      outline: none;
+    }
+    .chat-input:focus {
+      border-color: rgba(10, 132, 255, 0.55);
+    }
+    .chat-send {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: none;
+      background: var(--apple-blue);
+      color: #FFFFFF;
+      font-weight: 600;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    /* Code Sync Viewer */
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 6px 9px;
+      border-radius: 8px 8px 0 0;
+      background: #1B1E26;
+      border: 1px solid var(--border);
+      border-bottom: none;
+    }
+    .code-viewer {
+      flex: 1;
+      background: #0E1014;
+      border: 1px solid var(--border);
+      border-radius: 0 0 8px 8px;
+      padding: 10px 0;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.55;
+      user-select: text;
+    }
+    .code-line {
+      display: flex;
+      padding: 0 10px;
+      transition: background 0.35s ease;
+      white-space: pre;
+    }
+    .code-line.flash {
+      background: rgba(10, 132, 255, 0.24);
+    }
+    .code-ln {
+      width: 24px;
+      color: #4B5263;
+      text-align: right;
+      margin-right: 10px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .tok-kw { color: #FF7AB2; }
+    .tok-fn { color: #66B2FF; }
+    .tok-str { color: #FFD60A; }
+    .tok-num { color: #30D158; }
+    .tok-cmt { color: #6B7280; font-style: italic; }
+    .tok-tag { color: #D4A36A; }
+    .tok-prop { color: #A5D6FF; }
+
+    /* ==================== FLOATING TOAST ==================== */
+    .toast-stack {
+      position: fixed;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 14px;
+      border-radius: var(--radius-pill);
+      background: rgba(24, 27, 34, 0.88);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: var(--shadow-elevated);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-primary);
+      animation: toastIn 0.22s ease;
+    }
+    .toast.error {
+      border-color: rgba(255, 69, 58, 0.55);
+      background: rgba(42, 18, 20, 0.9);
+    }
+    .toast.success {
+      border-color: rgba(48, 209, 88, 0.45);
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* ==================== ZONE 5: EXPORT PRE-FLIGHT MODAL ==================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 6, 9, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 80;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-sheet {
+      width: 460px;
+      max-width: 92vw;
+      background: rgba(24, 27, 34, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+      animation: modalIn 0.2s ease;
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.96) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-head {
+      padding: 16px 18px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .modal-body {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .preflight-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .pf-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(0, 0, 0, 0.26);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .exit-code-box {
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: rgba(255, 69, 58, 0.12);
+      border: 1px solid rgba(255, 69, 58, 0.4);
+      color: #FF8A80;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .export-progress-box {
+      padding: 12px;
+      border-radius: 10px;
+      background: rgba(10, 132, 255, 0.08);
+      border: 1px solid rgba(10, 132, 255, 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.16);
+    }
+    .btn-secondary {
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-secondary:hover {
+      background: var(--bg-elevated-2);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== ZONE 1: TOP UNIFIED COMMAND BAR ==================== -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="tl-dot tl-red"></span>
+          <span class="tl-dot tl-yellow"></span>
+          <span class="tl-dot tl-green"></span>
+        </div>
+        <div class="brand-mark">
+          <div class="brand-icon">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+              <path d="M2.5 3.5L8 13L13.5 3.5" stroke="#D4A36A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="8" cy="4.2" r="1.4" fill="#0A84FF"/>
+            </svg>
+          </div>
+          <span>VAC Studio</span>
+        </div>
+        <div class="project-pill" id="projectPill">
+          <span class="project-dot"></span>
+          <span>Bronze_Heritage_60fps.vac</span>
+          <span class="sub mono" id="totalFramesLabel">900f</span>
+        </div>
+        <button class="icon-btn active" id="toggleLeftBtn" title="Toggle Left Explorer">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+            <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="topbar-center">
+        <div class="segmented" id="engineSwitcher" role="tablist" aria-label="Render Engine">
+          <button class="active" data-engine="remotion">Remotion</button>
+          <button data-engine="hyperframes">HyperFrames</button>
+          <button data-engine="svg">Vector/SVG</button>
+        </div>
+        <button class="pill-toggle" id="splitDiffToggle" title="Toggle Split Diff Curtain & Turbo Heatmap">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <line x1="8" y1="3" x2="8" y2="13"/>
+          </svg>
+          <span>Split Diff</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="clock-badge mono" id="masterClockBadge">
+          <span class="clock-dot" id="clockDot"></span>
+          <span id="clockText">WebAudio · 0.00ms</span>
+        </div>
+
+        <div class="scenario-wrap">
+          <select class="scenario-select" id="scenarioSelect" aria-label="Demo Scenario Switcher">
+            <option value="nominal">Scenario: Nominal Clean</option>
+            <option value="hb17">Scenario: HB17 Overshoot</option>
+            <option value="hb12">Scenario: HB12 Sparse</option>
+            <option value="hb18">Scenario: HB18 Dead-Hold Block</option>
+            <option value="opaque">Scenario: OPAQUE_USER_CODE Lock</option>
+            <option value="diff">Scenario: Split Diff Heatmap</option>
+          </select>
+          <svg class="scenario-chevron" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 6l4 4 4-4"/>
+          </svg>
+        </div>
+
+        <button class="export-btn" id="exportBtn">
+          <svg id="exportIcon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M8 2.5v7.5M5 5.5L8 2.5l3 3M3 11.5v1.5a1 1 0 001 1h8a1 1 0 001-1v-1.5"/>
+          </svg>
+          <span id="exportBtnLabel">Export Video</span>
+        </button>
+
+        <button class="icon-btn active" id="toggleRightBtn" title="Toggle Right Inspector">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+            <line x1="10" y1="2.5" x2="10" y2="13.5"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== MAIN WORKSPACE ==================== -->
+    <div class="workspace">
+      <!-- ==================== ZONE 2: LEFT RAIL + DRAWER ==================== -->
+      <aside class="activity-rail" aria-label="Activity Rail">
+        <button class="rail-btn active" data-left-tab="explorer" title="Explorer & Scenes">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.3 1.5h4.7A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5v-7z"/>
+          </svg>
+        </button>
+        <button class="rail-btn" data-left-tab="armory" title="Template Armory (287)">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2"/>
+            <rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2"/>
+            <rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2"/>
+            <rect x="9" y="9" width="4.8" height="4.8" rx="1.2"/>
+          </svg>
+        </button>
+        <button class="rail-btn" data-left-tab="earshot" title="Earshot BS.1770-4 Audio Bank">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M2.5 8h2l1.5-4 2.5 8 2-5.5 1.2 1.5h1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </aside>
+
+      <aside class="left-drawer" id="leftDrawer">
+        <div class="drawer-header">
+          <span id="leftDrawerTitle">Explorer · Scenes</span>
+          <span class="mono" style="font-size:10px;color:var(--text-tertiary)" id="leftDrawerBadge">4 ACTS</span>
+        </div>
+        <div class="drawer-body">
+          <!-- Tab 1: Explorer -->
+          <div class="left-pane active" id="pane-explorer">
+            <div class="tree-group-label">
+              <span>BRONZE_HERITAGE / SCENES</span>
+              <span class="mono">MDZ AST</span>
+            </div>
+            <div class="scene-tree" id="sceneTree"></div>
+
+            <div class="tree-group-label" style="margin-top:6px;">
+              <span>PROJECT ASSETS</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:3px;">
+              <div class="tree-item" style="cursor:default;">
+                <div class="tree-item-left">
+                  <span class="scene-swatch" style="background:#30D158;"></span>
+                  <span class="tree-item-name mono" style="font-size:11px;">motion_ir.schema.json</span>
+                </div>
+                <span class="tree-item-meta mono">v2.4</span>
+              </div>
+              <div class="tree-item" style="cursor:default;">
+                <div class="tree-item-left">
+                  <span class="scene-swatch" style="background:#0A84FF;"></span>
+                  <span class="tree-item-name mono" style="font-size:11px;">earshot_mix_14lufs.wav</span>
+                </div>
+                <span class="tree-item-meta mono">48kHz</span>
+              </div>
+            </div>
+
+            <div class="spec-card">
+              <div class="spec-row"><span>Resolution</span><strong class="mono">1920 × 1080</strong></div>
+              <div class="spec-row"><span>Timebase</span><strong class="mono">60.00 fps · BT.709</strong></div>
+              <div class="spec-row"><span>Render Engine</span><strong id="specEngine">Remotion 4.x</strong></div>
+              <div class="spec-row"><span>AST Guard</span><strong style="color:var(--apple-green);">MDZ Verified</strong></div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Armory -->
+          <div class="left-pane" id="pane-armory">
+            <input class="search-input" id="armorySearch" type="text" placeholder="Search 287 motion templates..." />
+            <div class="cat-pills" id="armoryCats">
+              <button class="cat-pill active" data-cat="all">All (287)</button>
+              <button class="cat-pill" data-cat="keynote">Keynote</button>
+              <button class="cat-pill" data-cat="bento">Bento</button>
+              <button class="cat-pill" data-cat="metal">3D Metal</button>
+            </div>
+            <div class="armory-grid" id="armoryGrid"></div>
+          </div>
+
+          <!-- Tab 3: Earshot -->
+          <div class="left-pane" id="pane-earshot">
+            <div class="earshot-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">BS.1770-4 INTEGRATED</span>
+                <span class="badge badge-pass" id="earshotHb19Badge">HB19 CLEAR</span>
+              </div>
+              <div class="lufs-big">
+                <div>
+                  <span class="lufs-num mono" id="earshotLufsNum">-14.0</span>
+                  <span class="lufs-unit mono">LUFS</span>
+                </div>
+                <span class="mono" style="font-size:11px;color:var(--text-tertiary);">TP -1.0 dBTP</span>
+              </div>
+              <div class="meter-bar-track">
+                <div class="meter-bar-fill" id="earshotLufsBar" style="width:76%;background:var(--apple-green);"></div>
+              </div>
+              <div class="spec-row">
+                <span>J-Cut Pre-Roll</span>
+                <strong class="mono" style="color:#66B2FF;">-33ms / F298</strong>
+              </div>
+              <div class="spec-row">
+                <span>Sidechain Ducking</span>
+                <strong class="mono" style="color:var(--bronze);">-9.0 dB</strong>
+              </div>
+            </div>
+
+            <div class="tree-group-label">
+              <span>AUDIO BANK · WEB AUDIO SYNTH</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;" id="earshotCues">
+              <div class="cue-item">
+                <div>
+                  <div class="cue-name">Bronze_SubHit_01</div>
+                  <div class="cue-meta mono">F000 · -14.2 LUFS</div>
+                </div>
+                <button class="audition-btn" data-cue="subhit">Audition</button>
+              </div>
+              <div class="cue-item">
+                <div>
+                  <div class="cue-name">Keynote_Whoosh_JCut</div>
+                  <div class="cue-meta mono">F298 (-33ms) · -9dB Duck</div>
+                </div>
+                <button class="audition-btn" data-cue="jcut">Audition</button>
+              </div>
+              <div class="cue-item">
+                <div>
+                  <div class="cue-name">Astrolabe_Chime_60fps</div>
+                  <div class="cue-meta mono">F480 · Harmonic Fifth</div>
+                </div>
+                <button class="audition-btn" data-cue="chime">Audition</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ==================== ZONE 3: CENTER WORKSPACE ==================== -->
+      <main class="center-workspace">
+        <!-- Upper 16:9 Stage -->
+        <section class="stage-area">
+          <div class="stage-viewport" id="stageViewport">
+            <canvas id="stageCanvas" width="1280" height="720"></canvas>
+            <canvas id="diffCanvas" width="1280" height="720"></canvas>
+
+            <div class="stage-hud-top">
+              <div class="glass-pill">
+                <span class="scene-swatch" id="stageActDot" style="background:var(--bronze);"></span>
+                <span id="stageActName">Act01_HeroTitle</span>
+                <span class="mono" style="color:var(--text-tertiary);" id="stageEngineTag">Remotion</span>
+              </div>
+              <div class="glass-pill mono" id="diffMetricPill" style="display:none;">
+                <span style="color:var(--apple-green);">●</span>
+                <span id="diffMetricText">D̄ = 0.00 · PASS</span>
+              </div>
+            </div>
+
+            <div class="diff-curtain-ui" id="diffCurtainUi">
+              <div class="diff-divider" id="diffDivider" style="left:50%;">
+                <div class="diff-handle">⇄</div>
+              </div>
+              <div class="diff-label-left mono">REFERENCE · GROUND TRUTH</div>
+              <div class="diff-label-right mono">RENDER + TURBO HEATMAP</div>
+            </div>
+          </div>
+
+          <!-- Floating Frosted-Glass Apple Transport Capsule -->
+          <div class="transport-capsule" role="region" aria-label="Transport Controls">
+            <button class="tp-btn" id="tpStartBtn" title="Jump to Start (Home)">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                <rect x="3" y="3.2" width="1.8" height="9.6" rx="0.6"/>
+                <path d="M12.5 3.6v8.8a.6.6 0 01-.93.5L5.4 8.5a.6.6 0 010-1l6.17-4.4a.6.6 0 01.93.5z"/>
+              </svg>
+            </button>
+            <button class="tp-btn primary" id="tpPlayBtn" title="Play / Pause (Space)">
+              <svg id="tpPlayIcon" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M4.5 3.2v9.6a.6.6 0 00.92.5l7.4-4.8a.6.6 0 000-1l-7.4-4.8a.6.6 0 00-.92.5z"/>
+              </svg>
+            </button>
+            <button class="tp-btn" id="tpNextBtn" title="Jump to Next Scene">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                <rect x="11.2" y="3.2" width="1.8" height="9.6" rx="0.6"/>
+                <path d="M3.5 3.6v8.8a.6.6 0 00.93.5l6.17-4.4a.6.6 0 000-1L4.43 3.1a.6.6 0 00-.93.5z"/>
+              </svg>
+            </button>
+            <div class="tp-divider"></div>
+            <div class="tp-timecode mono" id="tpTimecode">00:00:02:00 · F120</div>
+            <span class="tp-fps mono">60fps</span>
+          </div>
+        </section>
+
+        <!-- Lower Rigid Timeline (232px) -->
+        <section class="timeline-dock" aria-label="Timeline">
+          <div class="timeline-toolbar">
+            <div class="timeline-toolbar-left">
+              <span style="font-weight:600;color:var(--text-primary);">Master Sequence</span>
+              <span class="mono" style="color:var(--text-tertiary);">Drag right edge of MDZ clips to live-sync TSX</span>
+            </div>
+            <div class="timeline-toolbar-right mono">
+              <span id="tlRangeText">0f – 900f (15.00s)</span>
+            </div>
+          </div>
+
+          <div class="timeline-grid">
+            <div class="track-headers">
+              <div class="ruler-corner mono">TIMECODE</div>
+              <div class="track-label scenes">
+                <div class="track-label-title">
+                  <span class="scene-swatch" style="background:var(--bronze);"></span>
+                  Scenes (MDZ)
+                </div>
+                <div class="track-label-sub">4 Acts · AST Bound</div>
+              </div>
+              <div class="track-label audio">
+                <div class="track-label-title">
+                  <span class="scene-swatch" style="background:var(--apple-blue);"></span>
+                  Earshot Audio
+                </div>
+                <div class="track-label-sub mono">-14.0 LUFS · J-Cut</div>
+              </div>
+              <div class="track-label gates">
+                <div class="track-label-title">
+                  <span class="scene-swatch" style="background:var(--apple-green);"></span>
+                  Anti-Slop Gates
+                </div>
+                <div class="track-label-sub">HB12 · HB17 · HB18 · HB19</div>
+              </div>
+            </div>
+
+            <div class="tracks-viewport" id="tracksViewport">
+              <div class="ruler" id="timelineRuler"></div>
+              <div class="track-lane scenes" id="scenesTrack"></div>
+              <div class="track-lane audio" id="audioTrack">
+                <svg class="audio-svg" id="audioSvg" viewBox="0 0 900 58" preserveAspectRatio="none"></svg>
+                <div class="jcut-pill mono" id="jcutPill" style="left:33.1%;">J-Cut -33ms · F298</div>
+              </div>
+              <div class="track-lane gates" id="gatesTrack"></div>
+
+              <div class="playhead" id="playhead">
+                <div class="playhead-head"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- ==================== ZONE 4: RIGHT INSPECTOR & AI DIRECTOR ==================== -->
+      <aside class="right-drawer" id="rightDrawer">
+        <div class="right-tabs-wrap">
+          <div class="segmented right-tabs" id="rightTabSwitcher" role="tablist">
+            <button class="active" data-right-tab="hud">Anti-Slop HUD</button>
+            <button data-right-tab="ai">AI Director</button>
+            <button data-right-tab="code">Code Sync</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Anti-Slop HUD -->
+        <div class="right-pane active" id="pane-hud">
+          <div class="verdict-banner" id="hudVerdictBanner">
+            <span id="hudVerdictText">ALL GATES NOMINAL</span>
+            <span class="mono" id="hudVerdictScore">4/4 PASS</span>
+          </div>
+
+          <!-- HB17 Spring Overshoot -->
+          <div class="hud-card" id="hb17Card">
+            <div class="hud-card-header">
+              <div>
+                <div class="hud-title">HB17 · Spring Physics</div>
+                <div class="hud-sub mono" id="hb17Readout">Overshoot: 0.4% · Critically Damped</div>
+              </div>
+              <span class="badge badge-pass" id="hb17Badge">PASS</span>
+            </div>
+            <div class="spring-svg-box">
+              <svg id="springSvg" viewBox="0 0 280 82" width="100%" height="100%"></svg>
+            </div>
+            <div class="slider-group">
+              <div class="slider-row">
+                <div class="slider-label">
+                  <span>Damping (c)</span>
+                  <strong class="mono" id="dampingVal">28.0</strong>
+                </div>
+                <input type="range" id="dampingSlider" min="6" max="38" step="0.5" value="28" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label">
+                  <span>Stiffness (k)</span>
+                  <strong class="mono" id="stiffnessVal">180</strong>
+                </div>
+                <input type="range" id="stiffnessSlider" min="80" max="320" step="5" value="180" />
+              </div>
+            </div>
+            <button class="action-btn" id="applyCriticalDampingBtn">Apply Critical Damping</button>
+          </div>
+
+          <!-- HB12 Visual Fullness -->
+          <div class="hud-card" id="hb12Card">
+            <div class="hud-card-header">
+              <div>
+                <div class="hud-title">HB12 · Visual Fullness</div>
+                <div class="hud-sub mono" id="hb12Readout">72.4% Active Pixel Occupancy</div>
+              </div>
+              <span class="badge badge-pass" id="hb12Badge">OPTIMAL</span>
+            </div>
+            <div class="meter-bar-track">
+              <div class="meter-bar-fill" id="hb12Bar" style="width:72.4%;background:var(--apple-green);"></div>
+            </div>
+            <button class="action-btn subtle" id="fixHb12Btn" style="display:none;">Restore Keynote Density</button>
+          </div>
+
+          <!-- HB18 Living Hold -->
+          <div class="hud-card" id="hb18Card">
+            <div class="hud-card-header">
+              <div>
+                <div class="hud-title">HB18 · Living Hold</div>
+                <div class="hud-sub mono" id="hb18Readout">12 / 30f Static Window</div>
+              </div>
+              <span class="badge badge-pass" id="hb18Badge">PASS</span>
+            </div>
+            <div class="meter-bar-track">
+              <div class="meter-bar-fill" id="hb18Bar" style="width:40%;background:var(--apple-green);"></div>
+            </div>
+            <button class="action-btn" id="fixHb18Btn" style="display:none;">Inject Micro-Parallax Drift</button>
+          </div>
+
+          <!-- HB19 Loudness & Pumping -->
+          <div class="hud-card" id="hb19Card">
+            <div class="hud-card-header">
+              <div>
+                <div class="hud-title">HB19 · Earshot Pumping</div>
+                <div class="hud-sub mono" id="hb19Readout">-14.0 LUFS · Ducking -9.0 dB</div>
+              </div>
+              <span class="badge badge-pass" id="hb19Badge">CLEAR</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: AI Director -->
+        <div class="right-pane" id="pane-ai">
+          <div class="chat-thread" id="chatThread">
+            <div class="chat-msg ai">
+              <div class="chat-msg-head">
+                <span style="color:var(--bronze);">AI DIRECTOR · ANTIGRAVITY</span>
+                <span class="mono">60fps</span>
+              </div>
+              Loaded <strong>Bronze_Heritage_60fps.vac</strong>. MDZ AST boundaries are active; <code class="mono" style="color:#FF6961;">Act02_DynamicGrid</code> is protected as <code class="mono">OPAQUE_USER_CODE</code>. Try a quick action or type a directive below.
+            </div>
+          </div>
+
+          <div class="quick-chips">
+            <button class="chip-btn" data-prompt="Fix spring overshoot">Fix spring overshoot</button>
+            <button class="chip-btn" data-prompt="Tighten Act01 to 180f">Tighten Act01 to 180f</button>
+            <button class="chip-btn" data-prompt="Add -33ms J-Cut cue">Add -33ms J-Cut cue</button>
+          </div>
+
+          <form class="chat-input-row" id="chatForm">
+            <input class="chat-input" id="chatInput" type="text" placeholder="Ask AI Director to adjust timing, physics..." />
+            <button class="chat-send" type="submit">Send</button>
+          </form>
+        </div>
+
+        <!-- Tab 3: Code Sync -->
+        <div class="right-pane" id="pane-code" style="gap:0;">
+          <div class="code-header">
+            <span class="mono" id="codeFileName">BronzeHeritageComposition.tsx</span>
+            <span class="badge badge-mdz" id="codeSyncBadge">LIVE AST</span>
+          </div>
+          <div class="code-viewer" id="codeViewer"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Floating Toasts -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <!-- ==================== ZONE 5: EXPORT PRE-FLIGHT MODAL ==================== -->
+  <div class="modal-backdrop" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalTitle">Export Pre-Flight Gate Check</div>
+          <div style="font-size:11px;color:var(--text-tertiary);margin-top:2px;">Bronze_Heritage_60fps.mp4 · 1920×1080 · 60fps · Rec.709</div>
+        </div>
+        <button class="icon-btn" id="closeModalBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="preflight-list" id="preflightList"></div>
+        <div id="modalDynamicArea"></div>
+      </div>
+      <div class="modal-foot" id="modalFooter">
+        <button class="btn-secondary" id="modalCancelBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ==================== CORE APPLICATION STATE ====================
+      const FPS = 60;
+      const state = {
+        engine: 'remotion', // 'remotion' | 'hyperframes' | 'svg'
+        scenario: 'nominal',
+        currentFrame: 120,
+        playing: false,
+        splitDiff: false,
+        diffSplitPct: 50,
+        diffDelta: 0.00,
+        selectedSceneId: 'act01',
+        // Physics (HB17)
+        damping: 28.0,
+        stiffness: 180,
+        // HB12 Visual Fullness
+        fullnessPct: 72.4,
+        // HB18 Living Hold
+        livingHoldFrames: 12,
+        // HB19 Audio
+        lufs: -14.0,
+        duckingDb: -9.0,
+        jCutFrame: 298,
+        jCutLeadMs: -33,
+        jCutHighlight: false,
+        // Active template preview label
+        armoryPreview: null,
+        // Scenes (MDZ vs OPAQUE_USER_CODE)
+        scenes: [
+          {
+            id: 'act01',
+            name: 'Act01_HeroTitle',
+            file: 'Act01_HeroTitle.tsx',
+            duration: 240,
+            opaque: false,
+            color: '#D4A36A',
+            bg: 'linear-gradient(135deg, rgba(212,163,106,0.28), rgba(130,90,46,0.16))'
+          },
+          {
+            id: 'act02',
+            name: 'Act02_DynamicGrid',
+            file: 'Act02_DynamicGrid.tsx',
+            duration: 240,
+            opaque: true,
+            color: '#FF453A',
+            bg: ''
+          },
+          {
+            id: 'act03',
+            name: 'Act03_BronzeReveal',
+            file: 'Act03_BronzeReveal.tsx',
+            duration: 240,
+            opaque: false,
+            color: '#0A84FF',
+            bg: 'linear-gradient(135deg, rgba(10,132,255,0.26), rgba(10,70,150,0.15))'
+          },
+          {
+            id: 'act04',
+            name: 'Act04_Outro',
+            file: 'Act04_Outro.tsx',
+            duration: 180,
+            opaque: false,
+            color: '#30D158',
+            bg: 'linear-gradient(135deg, rgba(48,209,88,0.22), rgba(22,110,48,0.14))'
+          }
+        ],
+        lastChangedCodeKey: null
+      };
+
+      const ARMORY_TEMPLATES = [
+        { id: 't1', title: 'Bronze Keynote Reveal', cat: 'keynote', fps: '60fps', gates: 'HB17 PASS', grad: 'linear-gradient(135deg,#2E2216,#12141A)', tag: 'HERO TITLE' },
+        { id: 't2', title: 'Swiss Bento Telemetry', cat: 'bento', fps: '60fps', gates: 'HB12 76%', grad: 'linear-gradient(135deg,#182436,#10131A)', tag: 'GRID 4×2' },
+        { id: 't3', title: 'Astrolabe Specular 3D', cat: 'metal', fps: '60fps', gates: 'GPU 4ms', grad: 'linear-gradient(135deg,#3A2A1A,#1A1612)', tag: 'WEBGL / SVG' },
+        { id: 't4', title: 'Apple Pill Lower-Third', cat: 'keynote', fps: '60fps', gates: 'GLASS UI', grad: 'linear-gradient(135deg,#1E222B,#111318)', tag: 'OVERLAY' },
+        { id: 't5', title: 'Metric Count-Up Strip', cat: 'bento', fps: '60fps', gates: 'TABULAR', grad: 'linear-gradient(135deg,#162821,#101418)', tag: 'DATA VIZ' }
+      ];
+
+      // ==================== HELPERS ====================
+      function getTotalFrames() {
+        return state.scenes.reduce((acc, s) => acc + s.duration, 0);
+      }
+
+      function getSceneRanges() {
+        let cursor = 0;
+        return state.scenes.map((s) => {
+          const from = cursor;
+          const to = cursor + s.duration;
+          cursor = to;
+          return { ...s, from, to };
+        });
+      }
+
+      function getSceneAtFrame(frame) {
+        const ranges = getSceneRanges();
+        return ranges.find((r) => frame >= r.from && frame < r.to) || ranges[ranges.length - 1];
+      }
+
+      function formatTimecode(frame) {
+        const clamped = Math.max(0, Math.floor(frame));
+        const totalSec = Math.floor(clamped / FPS);
+        const f = clamped % FPS;
+        const s = totalSec % 60;
+        const m = Math.floor(totalSec / 60) % 60;
+        const h = Math.floor(totalSec / 3600);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(h)}:${pad(m)}:${pad(s)}:${pad(f)} · F${clamped}`;
+      }
+
+      // Spring Physics Simulation (mass = 1)
+      function simulateSpring(damping, stiffness, steps = 90) {
+        const dt = 1 / 60;
+        let x = 0;
+        let v = 0;
+        let peak = 0;
+        const points = [];
+        for (let i = 0; i < steps; i++) {
+          const a = -stiffness * (x - 1) - damping * v;
+          v += a * dt;
+          x += v * dt;
+          if (x > peak) peak = x;
+          points.push(x);
+        }
+        const overshootPct = Math.max(0, (peak - 1) * 100);
+        const criticalDamping = 2 * Math.sqrt(stiffness);
+        return { points, peak, overshootPct, criticalDamping };
+      }
+
+      function getGateStatus() {
+        const spring = simulateSpring(state.damping, state.stiffness);
+        const hb17Blocked = spring.overshootPct > 8.0;
+        const hb12Warning = state.fullnessPct < 15.0;
+        const hb18Blocked = state.livingHoldFrames > 30;
+        const hb19Blocked = Math.abs(state.lufs - (-14.0)) > 2.5;
+        const anyBlocked = hb17Blocked || hb18Blocked || hb19Blocked;
+        return {
+          spring,
+          hb17Blocked,
+          hb12Warning,
+          hb18Blocked,
+          hb19Blocked,
+          anyBlocked
+        };
+      }
+
+      // ==================== TOASTS ====================
+      const toastStack = document.getElementById('toastStack');
+      function showToast(message, type = 'info') {
+        const el = document.createElement('div');
+        el.className = `toast ${type}`;
+        el.textContent = message;
+        toastStack.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-6px)';
+          el.style.transition = 'all 0.2s ease';
+          setTimeout(() => el.remove(), 220);
+        }, 3000);
+      }
+
+      // ==================== WEB AUDIO SYNTH (EARSHOT AUDITION) ====================
+      let audioCtx = null;
+      function ensureAudioCtx() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function auditionCue(cueType) {
+        const ctx = ensureAudioCtx();
+        if (!ctx) {
+          showToast('Web Audio unavailable in this environment', 'info');
+          return;
+        }
+        const now = ctx.currentTime;
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.24, now);
+        master.connect(ctx.destination);
+
+        if (cueType === 'subhit') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(118, now);
+          osc.frequency.exponentialRampToValueAtTime(38, now + 0.36);
+          gain.gain.setValueAtTime(0.85, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.connect(gain);
+          gain.connect(master);
+          osc.start(now);
+          osc.stop(now + 0.44);
+          showToast('Auditioning Bronze_SubHit_01 (-14.2 LUFS)', 'success');
+        } else if (cueType === 'jcut') {
+          // Filtered noise whoosh + soft metallic ping
+          const bufferSize = Math.floor(ctx.sampleRate * 0.28);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(420, now);
+          filter.frequency.exponentialRampToValueAtTime(1800, now + 0.25);
+          filter.Q.value = 2.4;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0.45, now);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          noise.connect(filter);
+          filter.connect(ng);
+          ng.connect(master);
+          noise.start(now);
+          showToast('Auditioning Keynote_Whoosh_JCut (-33ms lead · -9.0 dB duck)', 'success');
+        } else {
+          // Bronze harmonic fifth chime
+          [523.25, 783.99].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.04);
+            gain.gain.setValueAtTime(0.32, now + idx * 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+            osc.connect(gain);
+            gain.connect(master);
+            osc.start(now + idx * 0.04);
+            osc.stop(now + 0.68);
+          });
+          showToast('Auditioning Astrolabe_Chime_60fps (Harmonic Fifth)', 'success');
+        }
+      }
+
+      // ==================== CANVAS STAGE RENDERER (BRONZE HERITAGE 60FPS) ====================
+      const stageCanvas = document.getElementById('stageCanvas');
+      const sctx = stageCanvas.getContext('2d');
+      const diffCanvas = document.getElementById('diffCanvas');
+      const dctx = diffCanvas.getContext('2d');
+
+      function turboColor(t) {
+        // Compact polynomial approximation of Google Turbo colormap
+        const x = Math.max(0, Math.min(1, t));
+        const r = Math.round(255 * Math.min(1, Math.max(0, 0.1357 + x * (4.615 - x * (42.66 - x * (132.13 - x * (152.94 - x * 59.28)))))));
+        const g = Math.round(255 * Math.min(1, Math.max(0, 0.0914 + x * (2.194 + x * (4.842 - x * (14.18 - x * (4.277 + x * 2.829)))))));
+        const b = Math.round(255 * Math.min(1, Math.max(0, 0.1066 + x * (12.64 - x * (60.58 - x * (110.36 - x * (89.9 - x * 27.34)))))));
+        return [r, g, b];
+      }
+
+      function renderStage() {
+        const W = stageCanvas.width;
+        const H = stageCanvas.height;
+        const frame = state.currentFrame;
+        const scene = getSceneAtFrame(frame);
+        const localFrame = Math.max(0, frame - scene.from);
+        const localT = Math.min(1, localFrame / Math.max(1, scene.duration));
+        const gates = getGateStatus();
+
+        // Update top stage HUD pill
+        document.getElementById('stageActName').textContent = scene.name;
+        document.getElementById('stageActDot').style.background = scene.color;
+        const engNames = { remotion: 'Remotion', hyperframes: 'HyperFrames', svg: 'Vector/SVG' };
+        document.getElementById('stageEngineTag').textContent = engNames[state.engine];
+
+        // Evaluate spring progress for entrance animation
+        const springSim = gates.spring;
+        const springIdx = Math.min(springSim.points.length - 1, Math.floor(localFrame * 0.95));
+        const springVal = springSim.points[springIdx] || 1;
+        const isFrozen = state.livingHoldFrames > 30;
+        const animTime = isFrozen ? 0 : frame / FPS;
+        const isSparse = state.fullnessPct < 15.0;
+
+        // Background gradient
+        sctx.clearRect(0, 0, W, H);
+        const bgGrad = sctx.createRadialGradient(W * 0.5, H * 0.45, 40, W * 0.5, H * 0.5, W * 0.72);
+        bgGrad.addColorStop(0, isSparse ? '#0D0E12' : '#1A1612');
+        bgGrad.addColorStop(0.55, '#0D0F14');
+        bgGrad.addColorStop(1, '#07080B');
+        sctx.fillStyle = bgGrad;
+        sctx.fillRect(0, 0, W, H);
+
+        // Subtle architectural grid (hidden when HB12 sparse)
+        if (!isSparse) {
+          sctx.save();
+          sctx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
+          sctx.lineWidth = 1;
+          for (let x = 80; x < W; x += 80) {
+            sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, H); sctx.stroke();
+          }
+          for (let y = 80; y < H; y += 80) {
+            sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(W, y); sctx.stroke();
+          }
+          sctx.restore();
+        }
+
+        // Render active act visuals
+        if (scene.id === 'act01') {
+          // ACT 01: BRONZE HERITAGE HERO TITLE
+          const cx = W * 0.5;
+          const cy = H * 0.5;
+          const scale = 0.72 + 0.28 * springVal;
+
+          if (!isSparse) {
+            // Precision bronze orbital arcs
+            sctx.save();
+            sctx.translate(cx, cy);
+            sctx.rotate(animTime * 0.24);
+            for (let i = 0; i < 3; i++) {
+              const r = (195 + i * 54) * (0.85 + 0.15 * springVal);
+              sctx.beginPath();
+              sctx.arc(0, 0, r, i * 1.1, i * 1.1 + Math.PI * 1.35);
+              sctx.strokeStyle = i === 0 ? 'rgba(212, 163, 106, 0.55)' : 'rgba(212, 163, 106, 0.18)';
+              sctx.lineWidth = i === 0 ? 2.2 : 1.1;
+              sctx.stroke();
+            }
+            // Specular glow behind title
+            const glow = sctx.createRadialGradient(0, 0, 10, 0, 0, 260);
+            glow.addColorStop(0, 'rgba(212, 163, 106, 0.22)');
+            glow.addColorStop(1, 'rgba(212, 163, 106, 0)');
+            sctx.fillStyle = glow;
+            sctx.beginPath();
+            sctx.arc(0, 0, 260, 0, Math.PI * 2);
+            sctx.fill();
+            sctx.restore();
+          }
+
+          sctx.save();
+          sctx.translate(cx, cy);
+          sctx.scale(scale, scale);
+
+          // Metallic bronze text gradient
+          const shimmerX = Math.sin(animTime * 1.6) * 180;
+          const txtGrad = sctx.createLinearGradient(-260 + shimmerX, -40, 260 + shimmerX, 40);
+          txtGrad.addColorStop(0, '#9A6C3B');
+          txtGrad.addColorStop(0.35, '#F5DEC0');
+          txtGrad.addColorStop(0.55, '#D4A36A');
+          txtGrad.addColorStop(1, '#8C5E2F');
+
+          sctx.textAlign = 'center';
+          sctx.textBaseline = 'middle';
+          sctx.font = '700 84px -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, sans-serif';
+          sctx.fillStyle = isSparse ? 'rgba(245,247,250,0.68)' : txtGrad;
+          sctx.fillText('BRONZE HERITAGE', 0, -10);
+
+          if (!isSparse) {
+            sctx.font = '500 18px "SF Mono", Menlo, monospace';
+            sctx.fillStyle = 'rgba(212, 163, 106, 0.86)';
+            sctx.fillText('CRAFTED AT 60FPS  ·  ANTI-SLOP VERIFIED', 0, 54);
+          }
+          sctx.restore();
+
+        } else if (scene.id === 'act02') {
+          // ACT 02: SWISS BENTO DYNAMIC GRID (OPAQUE_USER_CODE)
+          const padX = 110;
+          const padY = 105;
+          const cards = [
+            { x: padX, y: padY, w: 510, h: 240, title: 'DETERMINISTIC TIMELINE', val: '0.00ms DRIFT', accent: '#D4A36A' },
+            { x: padX + 530, y: padY, w: 530, h: 240, title: 'BS.1770-4 EARSHOT', val: '-14.0 LUFS', accent: '#30D158' },
+            { x: padX, y: padY + 260, w: 340, h: 230, title: 'FRAME RATE', val: '60.00 FPS', accent: '#0A84FF' },
+            { x: padX + 360, y: padY + 260, w: 700, h: 230, title: 'AST PROTECTION', val: 'OPAQUE_USER_CODE', accent: '#FF453A' }
+          ];
+
+          cards.forEach((c, idx) => {
+            if (isSparse && idx > 0) return;
+            const delayIdx = Math.max(0, Math.min(springSim.points.length - 1, Math.floor((localFrame - idx * 6) * 0.9)));
+            const sv = localFrame < idx * 6 ? 0 : (springSim.points[delayIdx] || 1);
+            const yOff = (1 - sv) * 34;
+
+            sctx.save();
+            sctx.globalAlpha = Math.max(0, Math.min(1, sv));
+            sctx.translate(c.x, c.y + yOff);
+
+            // Glass card
+            sctx.fillStyle = 'rgba(26, 30, 38, 0.85)';
+            sctx.strokeStyle = idx === 3 ? 'rgba(255, 69, 58, 0.48)' : 'rgba(255, 255, 255, 0.11)';
+            sctx.lineWidth = 1.5;
+            roundRect(sctx, 0, 0, c.w, c.h, 18);
+            sctx.fill();
+            sctx.stroke();
+
+            // Accent bar
+            sctx.fillStyle = c.accent;
+            roundRect(sctx, 24, 24, 34, 4, 2);
+            sctx.fill();
+
+            sctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+            sctx.font = '600 14px "SF Mono", Menlo, monospace';
+            sctx.fillText(c.title, 24, 58);
+
+            sctx.fillStyle = '#F5F7FA';
+            sctx.font = '700 40px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+            sctx.fillText(c.val, 24, 132);
+
+            // Live micro-waveform inside card 2
+            if (idx === 1 && !isSparse) {
+              sctx.strokeStyle = 'rgba(48, 209, 88, 0.72)';
+              sctx.lineWidth = 2;
+              sctx.beginPath();
+              for (let i = 0; i < 42; i++) {
+                const bx = 26 + i * 11.2;
+                const by = 188 + Math.sin(animTime * 6 + i * 0.45) * 16 * Math.sin((i / 42) * Math.PI);
+                if (i === 0) sctx.moveTo(bx, by); else sctx.lineTo(bx, by);
+              }
+              sctx.stroke();
+            }
+            sctx.restore();
+          });
+
+        } else if (scene.id === 'act03') {
+          // ACT 03: BRONZE ASTROLABE REVEAL
+          const cx = W * 0.5;
+          const cy = H * 0.5;
+          sctx.save();
+          sctx.translate(cx, cy);
+
+          const baseR = 175 * (0.75 + 0.25 * springVal);
+          if (!isSparse) {
+            // Radial light field
+            const rad = sctx.createRadialGradient(0, 0, 20, 0, 0, 340);
+            rad.addColorStop(0, 'rgba(212, 163, 106, 0.26)');
+            rad.addColorStop(0.6, 'rgba(10, 132, 255, 0.08)');
+            rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            sctx.fillStyle = rad;
+            sctx.beginPath();
+            sctx.arc(0, 0, 340, 0, Math.PI * 2);
+            sctx.fill();
+
+            // Rotating astrolabe rings
+            for (let k = 0; k < 4; k++) {
+              sctx.save();
+              sctx.rotate(animTime * (0.35 + k * 0.14) * (k % 2 === 0 ? 1 : -1));
+              sctx.scale(1, 0.42 + k * 0.18);
+              sctx.beginPath();
+              sctx.arc(0, 0, baseR + k * 28, 0, Math.PI * 2);
+              sctx.strokeStyle = k === 0 ? '#E8C08B' : 'rgba(212, 163, 106, 0.32)';
+              sctx.lineWidth = k === 0 ? 3 : 1.5;
+              sctx.stroke();
+              sctx.restore();
+            }
+          }
+
+          // Center bronze medallion
+          const medGrad = sctx.createLinearGradient(-85, -85, 85, 85);
+          medGrad.addColorStop(0, '#F6DEC0');
+          medGrad.addColorStop(0.5, '#C48F53');
+          medGrad.addColorStop(1, '#5D3D1E');
+          sctx.fillStyle = medGrad;
+          sctx.beginPath();
+          sctx.arc(0, 0, 74 * springVal, 0, Math.PI * 2);
+          sctx.fill();
+
+          sctx.fillStyle = '#0D0E11';
+          sctx.font = '700 22px "SF Mono", Menlo, monospace';
+          sctx.textAlign = 'center';
+          sctx.textBaseline = 'middle';
+          sctx.fillText('ACT 03', 0, -6);
+          sctx.font = '600 12px "SF Mono", Menlo, monospace';
+          sctx.fillText('REVEAL', 0, 16);
+          sctx.restore();
+
+        } else {
+          // ACT 04: APPLE KEYNOTE OUTRO
+          const cx = W * 0.5;
+          const cy = H * 0.5;
+          const drift = isFrozen ? 0 : Math.sin(animTime * 1.4) * 5;
+          sctx.save();
+          sctx.translate(cx, cy + drift);
+          sctx.textAlign = 'center';
+          sctx.textBaseline = 'middle';
+
+          if (!isSparse) {
+            const halo = sctx.createRadialGradient(0, 0, 10, 0, 0, 290);
+            halo.addColorStop(0, 'rgba(10, 132, 255, 0.18)');
+            halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            sctx.fillStyle = halo;
+            sctx.beginPath();
+            sctx.arc(0, 0, 290, 0, Math.PI * 2);
+            sctx.fill();
+          }
+
+          sctx.fillStyle = '#F5F7FA';
+          sctx.font = '700 66px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+          sctx.fillText('VAC STUDIO', 0, -14);
+
+          sctx.fillStyle = 'rgba(212, 163, 106, 0.9)';
+          sctx.font = '500 18px "SF Mono", Menlo, monospace';
+          sctx.fillText('VIDEO-AS-CODE  ·  BUILT FOR ZERO SLOP', 0, 44);
+          sctx.restore();
+        }
+
+        // Optional Armory Preview badge inside canvas
+        if (state.armoryPreview) {
+          sctx.save();
+          sctx.fillStyle = 'rgba(10, 132, 255, 0.22)';
+          sctx.strokeStyle = 'rgba(10, 132, 255, 0.65)';
+          sctx.lineWidth = 1.5;
+          roundRect(sctx, W - 310, H - 56, 286, 36, 18);
+          sctx.fill();
+          sctx.stroke();
+          sctx.fillStyle = '#CFE7FF';
+          sctx.font = '600 13px -apple-system, sans-serif';
+          sctx.textAlign = 'center';
+          sctx.fillText(`Armory Preview: ${state.armoryPreview}`, W - 167, H - 33);
+          sctx.restore();
+        }
+
+        // Living Hold Warning Overlay on stage if HB18 blocked
+        if (isFrozen) {
+          sctx.save();
+          sctx.fillStyle = 'rgba(255, 69, 58, 0.14)';
+          sctx.strokeStyle = 'rgba(255, 69, 58, 0.72)';
+          sctx.lineWidth = 2;
+          roundRect(sctx, 24, H - 62, 370, 38, 10);
+          sctx.fill();
+          sctx.stroke();
+          sctx.fillStyle = '#FF8A80';
+          sctx.font = '600 13px "SF Mono", Menlo, monospace';
+          sctx.fillText(`HB18 DEAD-HOLD DETECTED (${state.livingHoldFrames}f > 30f)`, 40, H - 38);
+          sctx.restore();
+        }
+
+        // Render Split Diff Turbo Heatmap overlay when active
+        if (state.splitDiff) {
+          renderDiffOverlay(W, H, frame);
+        }
+      }
+
+      function renderDiffOverlay(W, H, frame) {
+        dctx.clearRect(0, 0, W, H);
+        const splitX = Math.round((state.diffSplitPct / 100) * W);
+
+        dctx.save();
+        dctx.beginPath();
+        dctx.rect(splitX, 0, W - splitX, H);
+        dctx.clip();
+
+        // Darken right side slightly for contrast then paint procedural Turbo diff heatmap
+        dctx.fillStyle = 'rgba(8, 10, 16, 0.36)';
+        dctx.fillRect(splitX, 0, W - splitX, H);
+
+        const cell = 16;
+        const phase = frame * 0.04;
+        for (let y = 0; y < H; y += cell) {
+          for (let x = splitX - (splitX % cell); x < W; x += cell) {
+            const dx = (x - W * 0.5) / (W * 0.36);
+            const dy = (y - H * 0.5) / (H * 0.36);
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const ring = Math.exp(-Math.pow((dist - 0.65) * 4.2, 2));
+            const wave = 0.5 + 0.5 * Math.sin(x * 0.018 + phase) * Math.cos(y * 0.02 - phase);
+            const intensity = Math.min(1, ring * 0.72 + wave * 0.14);
+            if (intensity > 0.14) {
+              const [r, g, b] = turboColor(intensity);
+              dctx.fillStyle = `rgba(${r},${g},${b},${(intensity * 0.52).toFixed(2)})`;
+              dctx.fillRect(x, y, cell, cell);
+            }
+          }
+        }
+        dctx.restore();
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      // ==================== UI RENDERING ====================
+      function renderExplorerTree() {
+        const container = document.getElementById('sceneTree');
+        const ranges = getSceneRanges();
+        container.innerHTML = '';
+        ranges.forEach((s) => {
+          const item = document.createElement('div');
+          item.className = `tree-item${state.selectedSceneId === s.id ? ' active' : ''}`;
+          item.innerHTML = `
+            <div class="tree-item-left">
+              <span class="scene-swatch" style="background:${s.color};"></span>
+              <div style="min-width:0;">
+                <div class="tree-item-name">${s.name}</div>
+                <div class="tree-item-meta mono">F${s.from}–F${s.to} · ${s.duration}f</div>
+              </div>
+            </div>
+            ${s.opaque
+              ? '<span class="badge badge-opaque" title="OPAQUE_USER_CODE">🔒 OPAQUE</span>'
+              : '<span class="badge badge-mdz">MDZ</span>'}
+          `;
+          item.addEventListener('click', () => {
+            state.selectedSceneId = s.id;
+            seekTo(s.from + 12);
+          });
+          container.appendChild(item);
+        });
+      }
+
+      function renderArmory(filterText = '', cat = 'all') {
+        const grid = document.getElementById('armoryGrid');
+        grid.innerHTML = '';
+        const q = filterText.trim().toLowerCase();
+        const filtered = ARMORY_TEMPLATES.filter((t) => {
+          const catOk = cat === 'all' || t.cat === cat;
+          const qOk = !q || t.title.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q);
+          return catOk && qOk;
+        });
+        filtered.forEach((t) => {
+          const card = document.createElement('div');
+          card.className = 'armory-card';
+          card.innerHTML = `
+            <div class="armory-thumb" style="background:${t.grad};">
+              <span class="mono">${t.tag}</span>
+            </div>
+            <div class="armory-title">
+              <span>${t.title}</span>
+              <span class="badge badge-pass">${t.gates}</span>
+            </div>
+            <div class="armory-sub mono">${t.fps} · Click to preview on stage</div>
+          `;
+          card.addEventListener('click', () => {
+            state.armoryPreview = t.title;
+            renderStage();
+            showToast(`Previewing Armory Template: ${t.title}`, 'info');
+          });
+          grid.appendChild(card);
+        });
+      }
+
+      function renderTimeline() {
+        const total = getTotalFrames();
+        const ranges = getSceneRanges();
+        document.getElementById('totalFramesLabel').textContent = `${total}f`;
+        document.getElementById('tlRangeText').textContent = `0f – ${total}f (${(total / FPS).toFixed(2)}s)`;
+
+        // Ruler ticks
+        const ruler = document.getElementById('timelineRuler');
+        ruler.innerHTML = '';
+        for (let f = 0; f <= total; f += 30) {
+          const pct = (f / total) * 100;
+          const isMajor = f % 120 === 0;
+          const tick = document.createElement('div');
+          tick.className = `ruler-tick ${isMajor ? 'major' : 'minor'}`;
+          tick.style.left = `${pct}%`;
+          ruler.appendChild(tick);
+          if (isMajor && f < total - 20) {
+            const lbl = document.createElement('div');
+            lbl.className = 'ruler-label mono';
+            lbl.style.left = `${pct}%`;
+            lbl.textContent = `${f}f`;
+            ruler.appendChild(lbl);
+          }
+        }
+
+        // Scenes Track
+        const scenesTrack = document.getElementById('scenesTrack');
+        scenesTrack.innerHTML = '';
+        ranges.forEach((s) => {
+          const leftPct = (s.from / total) * 100;
+          const widthPct = (s.duration / total) * 100;
+          const clip = document.createElement('div');
+          clip.className = `scene-clip${s.opaque ? ' opaque' : ''}${state.selectedSceneId === s.id ? ' selected' : ''}`;
+          clip.dataset.sceneId = s.id;
+          clip.style.left = `calc(${leftPct}% + 2px)`;
+          clip.style.width = `calc(${widthPct}% - 4px)`;
+          if (!s.opaque) clip.style.background = s.bg;
+
+          clip.innerHTML = `
+            <div class="clip-top">
+              <span class="clip-title">${s.opaque ? '🔒 ' : ''}${s.name}</span>
+            </div>
+            <div class="clip-frames mono">${s.duration}f · ${s.opaque ? 'OPAQUE_USER_CODE' : 'MDZ'}</div>
+            <div class="clip-resize-handle" data-resize="${s.id}" title="${s.opaque ? 'Locked: OPAQUE_USER_CODE' : 'Drag to resize durationInFrames'}"></div>
+          `;
+
+          clip.addEventListener('mousedown', (e) => {
+            if (e.target.dataset.resize) return;
+            state.selectedSceneId = s.id;
+            seekTo(s.from + 12);
+          });
+
+          const handle = clip.querySelector('.clip-resize-handle');
+          handle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            if (s.opaque) {
+              clip.classList.remove('shake');
+              void clip.offsetWidth;
+              clip.classList.add('shake');
+              showToast('🔒 OPAQUE_USER_CODE — Timeline AST mutation blocked on Act02_DynamicGrid.tsx', 'error');
+              return;
+            }
+            startClipResize(e, s.id);
+          });
+
+          scenesTrack.appendChild(clip);
+        });
+
+        // Audio / Earshot Track SVG (Waveform + -9dB Ducking Envelope + J-Cut)
+        const svg = document.getElementById('audioSvg');
+        const jCutX = (state.jCutFrame / total) * 900;
+        let wavePath = '';
+        for (let x = 4; x < 896; x += 6) {
+          const duckFactor = (x > jCutX && x < jCutX + 160) ? 0.42 : 1.0;
+          const h = (8 + Math.abs(Math.sin(x * 0.09) * 14) + Math.abs(Math.cos(x * 0.23) * 7)) * duckFactor;
+          wavePath += `<rect x="${x}" y="${29 - h / 2}" width="2.6" height="${h.toFixed(1)}" rx="1.2" fill="rgba(10,132,255,0.45)" />`;
+        }
+        // Ducking envelope curve (-9dB dip at J-Cut)
+        const envPath = `M 0 14 L ${Math.max(20, jCutX - 18)} 14 Q ${jCutX} 14 ${jCutX + 16} 36 L ${Math.min(860, jCutX + 145)} 36 Q ${Math.min(875, jCutX + 165)} 36 ${Math.min(895, jCutX + 185)} 14 L 900 14`;
+        svg.innerHTML = `
+          ${wavePath}
+          <path d="${envPath}" fill="none" stroke="${state.jCutHighlight ? '#30D158' : '#FFD60A'}" stroke-width="1.8" stroke-dasharray="4 2"/>
+          <line x1="${jCutX}" y1="0" x2="${jCutX}" y2="58" stroke="#0A84FF" stroke-width="1.6"/>
+        `;
+        const jcutPill = document.getElementById('jcutPill');
+        jcutPill.style.left = `${Math.min(82, (state.jCutFrame / total) * 100)}%`;
+        jcutPill.textContent = `J-Cut ${state.jCutLeadMs}ms · F${state.jCutFrame} (-9dB)`;
+
+        // Gate Markers Track
+        const gatesTrack = document.getElementById('gatesTrack');
+        const g = getGateStatus();
+        const markers = [
+          { frame: 48, label: g.hb17Blocked ? 'HB17 OVERSHOOT' : 'HB17 PASS', cls: g.hb17Blocked ? 'badge-block' : 'badge-pass' },
+          { frame: 298, label: 'HB19 -14 LUFS', cls: g.hb19Blocked ? 'badge-block' : 'badge-pass' },
+          { frame: 520, label: g.hb12Warning ? 'HB12 SPARSE 4%' : 'HB12 72%', cls: g.hb12Warning ? 'badge-warn' : 'badge-pass' },
+          { frame: 760, label: g.hb18Blocked ? 'HB18 DEAD-HOLD' : 'HB18 LIVING', cls: g.hb18Blocked ? 'badge-block' : 'badge-pass' }
+        ];
+        gatesTrack.innerHTML = '';
+        markers.forEach((m) => {
+          const el = document.createElement('button');
+          el.className = `gate-marker badge ${m.cls}`;
+          el.style.left = `${Math.min(92, Math.max(8, (m.frame / total) * 100))}%`;
+          el.textContent = m.label;
+          el.addEventListener('click', () => {
+            seekTo(m.frame);
+            activateRightTab('hud');
+          });
+          gatesTrack.appendChild(el);
+        });
+
+        updatePlayheadUI();
+      }
+
+      function updatePlayheadUI() {
+        const total = getTotalFrames();
+        const pct = Math.max(0, Math.min(100, (state.currentFrame / total) * 100));
+        document.getElementById('playhead').style.left = `${pct}%`;
+        document.getElementById('tpTimecode').textContent = formatTimecode(state.currentFrame);
+      }
+
+      // ==================== ANTI-SLOP HUD & SPRING CURVE ====================
+      function renderAntiSlopHUD() {
+        const g = getGateStatus();
+        const { spring, hb17Blocked, hb12Warning, hb18Blocked, hb19Blocked, anyBlocked } = g;
+
+        // Top Export button dynamic lock
+        const exportBtn = document.getElementById('exportBtn');
+        const exportLabel = document.getElementById('exportBtnLabel');
+        if (anyBlocked) {
+          exportBtn.classList.add('blocked');
+          exportLabel.textContent = 'Export Blocked';
+        } else {
+          exportBtn.classList.remove('blocked');
+          exportLabel.textContent = 'Export Video';
+        }
+
+        // HUD Verdict Banner
+        const banner = document.getElementById('hudVerdictBanner');
+        const verdictText = document.getElementById('hudVerdictText');
+        const verdictScore = document.getElementById('hudVerdictScore');
+        banner.className = 'verdict-banner';
+        const failCount = [hb17Blocked, hb18Blocked, hb19Blocked].filter(Boolean).length;
+        if (failCount > 0) {
+          banner.classList.add('blocked');
+          verdictText.textContent = `EXPORT BLOCKED · ${failCount} GATE${failCount > 1 ? 'S' : ''}`;
+          verdictScore.textContent = `${4 - failCount}/4 PASS`;
+        } else if (hb12Warning) {
+          banner.classList.add('warning');
+          verdictText.textContent = 'HB12 SPARSE WARNING';
+          verdictScore.textContent = '3/4 + WARN';
+        } else {
+          verdictText.textContent = 'ALL GATES NOMINAL';
+          verdictScore.textContent = '4/4 PASS';
+        }
+
+        // HB17 Card & SVG
+        document.getElementById('dampingVal').textContent = state.damping.toFixed(1);
+        document.getElementById('stiffnessVal').textContent = String(state.stiffness);
+        document.getElementById('dampingSlider').value = String(state.damping);
+        document.getElementById('stiffnessSlider').value = String(state.stiffness);
+
+        const hb17Card = document.getElementById('hb17Card');
+        const hb17Badge = document.getElementById('hb17Badge');
+        hb17Card.className = `hud-card${hb17Blocked ? ' blocker' : ''}`;
+        hb17Badge.className = `badge ${hb17Blocked ? 'badge-block' : 'badge-pass'}`;
+        hb17Badge.textContent = hb17Blocked ? 'BLOCKER' : 'PASS';
+        document.getElementById('hb17Readout').textContent =
+          `Overshoot: ${spring.overshootPct.toFixed(1)}% · ${hb17Blocked ? 'Exceeds 8.0% Cap' : 'Critically Damped'}`;
+
+        // Render SVG Spring Curve
+        const svg = document.getElementById('springSvg');
+        const targetY = 30;
+        const limitY = 30 - 0.08 * 36;
+        const pts = spring.points.map((val, i) => {
+          const x = (i / (spring.points.length - 1)) * 276 + 2;
+          const y = 68 - val * 38;
+          return `${x.toFixed(1)},${Math.max(4, Math.min(78, y)).toFixed(1)}`;
+        }).join(' ');
+        const strokeCol = hb17Blocked ? '#FF453A' : '#30D158';
+        svg.innerHTML = `
+          <line x1="0" y1="${targetY}" x2="280" y2="${targetY}" stroke="rgba(255,255,255,0.22)" stroke-dasharray="3 3" stroke-width="1"/>
+          <line x1="0" y1="${limitY.toFixed(1)}" x2="280" y2="${limitY.toFixed(1)}" stroke="rgba(255,69,58,0.45)" stroke-dasharray="2 2" stroke-width="1"/>
+          <polyline fill="none" stroke="${strokeCol}" stroke-width="2" points="${pts}"/>
+          <text x="6" y="13" fill="rgba(255,255,255,0.45)" font-size="9" font-family="SF Mono, monospace">1.08x LIMIT</text>
+        `;
+
+        // HB12 Card
+        const hb12Card = document.getElementById('hb12Card');
+        const hb12Badge = document.getElementById('hb12Badge');
+        const hb12Bar = document.getElementById('hb12Bar');
+        const fixHb12Btn = document.getElementById('fixHb12Btn');
+        hb12Card.className = `hud-card${hb12Warning ? ' warn' : ''}`;
+        hb12Badge.className = `badge ${hb12Warning ? 'badge-warn' : 'badge-pass'}`;
+        hb12Badge.textContent = hb12Warning ? 'SPARSE WARN' : 'OPTIMAL';
+        document.getElementById('hb12Readout').textContent = `${state.fullnessPct.toFixed(1)}% Active Pixel Occupancy`;
+        hb12Bar.style.width = `${Math.max(4, Math.min(100, state.fullnessPct))}%`;
+        hb12Bar.style.background = hb12Warning ? 'var(--apple-yellow)' : 'var(--apple-green)';
+        fixHb12Btn.style.display = hb12Warning ? 'block' : 'none';
+
+        // HB18 Card
+        const hb18Card = document.getElementById('hb18Card');
+        const hb18Badge = document.getElementById('hb18Badge');
+        const hb18Bar = document.getElementById('hb18Bar');
+        const fixHb18Btn = document.getElementById('fixHb18Btn');
+        hb18Card.className = `hud-card${hb18Blocked ? ' blocker' : ''}`;
+        hb18Badge.className = `badge ${hb18Blocked ? 'badge-block' : 'badge-pass'}`;
+        hb18Badge.textContent = hb18Blocked ? 'BLOCKER' : 'PASS';
+        document.getElementById('hb18Readout').textContent = `${state.livingHoldFrames} / 30f Static Window`;
+        hb18Bar.style.width = `${Math.min(100, (state.livingHoldFrames / 30) * 100)}%`;
+        hb18Bar.style.background = hb18Blocked ? 'var(--apple-red)' : 'var(--apple-green)';
+        fixHb18Btn.style.display = hb18Blocked ? 'block' : 'none';
+
+        // HB19 Card + Earshot
+        document.getElementById('hb19Readout').textContent = `${state.lufs.toFixed(1)} LUFS · Ducking ${state.duckingDb.toFixed(1)} dB`;
+        document.getElementById('earshotLufsNum').textContent = state.lufs.toFixed(1);
+      }
+
+      // ==================== LIVE CODE SYNC VIEWER ====================
+      function renderCodeSync(flashKey = null) {
+        const ranges = getSceneRanges();
+        const fileLabel = document.getElementById('codeFileName');
+        const viewer = document.getElementById('codeViewer');
+
+        let lines = [];
+        if (state.engine === 'remotion') {
+          fileLabel.textContent = 'BronzeHeritageComposition.tsx';
+          lines = [
+            { k: 'h1', html: `<span class="tok-kw">import</span> { Sequence, spring } <span class="tok-kw">from</span> <span class="tok-str">'remotion'</span>;` },
+            { k: 'h2', html: `<span class="tok-cmt">// Auto-synced via VAC Studio MDZ AST</span>` },
+            { k: 'sp', html: `<span class="tok-kw">const</span> heroSpring = { <span class="tok-prop">damping</span>: <span class="tok-num">${state.damping.toFixed(1)}</span>, <span class="tok-prop">stiffness</span>: <span class="tok-num">${state.stiffness}</span> };` },
+            { k: 'h3', html: `<span class="tok-kw">export const</span> <span class="tok-fn">BronzeHeritage</span> = () =&gt; (` },
+            { k: 'h4', html: `  &lt;<span class="tok-tag">MasterTimeline</span> <span class="tok-prop">fps</span>={<span class="tok-num">60</span>} <span class="tok-prop">lufs</span>={<span class="tok-num">${state.lufs.toFixed(1)}</span>}&gt;` },
+            ...ranges.map((s) => ({
+              k: s.id,
+              html: s.opaque
+                ? `    <span class="tok-cmt">// 🔒 OPAQUE_USER_CODE (AST Locked)</span>\n    &lt;<span class="tok-tag">Sequence</span> <span class="tok-prop">from</span>={<span class="tok-num">${s.from}</span>} <span class="tok-prop">durationInFrames</span>={<span class="tok-num">${s.duration}</span>}&gt;&lt;<span class="tok-fn">${s.name}</span> /&gt;&lt;/<span class="tok-tag">Sequence</span>&gt;`
+                : `    &lt;<span class="tok-tag">Sequence</span> <span class="tok-prop">from</span>={<span class="tok-num">${s.from}</span>} <span class="tok-prop">durationInFrames</span>={<span class="tok-num">${s.duration}</span>}&gt;&lt;<span class="tok-fn">${s.name}</span> /&gt;&lt;/<span class="tok-tag">Sequence</span>&gt;`
+            })),
+            { k: 'jcut', html: `    &lt;<span class="tok-tag">EarshotCue</span> <span class="tok-prop">from</span>={<span class="tok-num">${state.jCutFrame}</span>} <span class="tok-prop">leadMs</span>={<span class="tok-num">${state.jCutLeadMs}</span>} <span class="tok-prop">duckDb</span>={<span class="tok-num">${state.duckingDb.toFixed(1)}</span>} /&gt;` },
+            { k: 'f1', html: `  &lt;/<span class="tok-tag">MasterTimeline</span>&gt;` },
+            { k: 'f2', html: `);` }
+          ];
+        } else if (state.engine === 'hyperframes') {
+          fileLabel.textContent = 'index.hyperframes.html';
+          lines = [
+            { k: 'h1', html: `<span class="tok-cmt">&lt;!-- HyperFrames Deterministic Composition --&gt;</span>` },
+            { k: 'h2', html: `&lt;<span class="tok-tag">div</span> <span class="tok-prop">data-composition-id</span>=<span class="tok-str">"bronze-heritage"</span> <span class="tok-prop">data-fps</span>=<span class="tok-str">"60"</span>&gt;` },
+            ...ranges.map((s) => ({
+              k: s.id,
+              html: `  &lt;<span class="tok-tag">section</span> <span class="tok-prop">class</span>=<span class="tok-str">"clip"</span> <span class="tok-prop">data-id</span>=<span class="tok-str">"${s.name}"</span> <span class="tok-prop">data-start</span>=<span class="tok-str">"${(s.from / FPS).toFixed(2)}s"</span> <span class="tok-prop">data-duration</span>=<span class="tok-str">"${(s.duration / FPS).toFixed(2)}s"</span> /&gt;`
+            })),
+            { k: 'sp', html: `  <span class="tok-cmt">&lt;!-- spring: c=${state.damping.toFixed(1)} k=${state.stiffness} --&gt;</span>` },
+            { k: 'f1', html: `&lt;/<span class="tok-tag">div</span>&gt;` }
+          ];
+        } else {
+          fileLabel.textContent = 'motion_ir.svg.json';
+          lines = [
+            { k: 'h1', html: `{` },
+            { k: 'h2', html: `  <span class="tok-prop">"project"</span>: <span class="tok-str">"Bronze_Heritage_60fps"</span>,` },
+            { k: 'sp', html: `  <span class="tok-prop">"spring"</span>: { <span class="tok-prop">"damping"</span>: <span class="tok-num">${state.damping.toFixed(1)}</span>, <span class="tok-prop">"stiffness"</span>: <span class="tok-num">${state.stiffness}</span> },` },
+            { k: 'h3', html: `  <span class="tok-prop">"acts"</span>: [` },
+            ...ranges.map((s, i) => ({
+              k: s.id,
+              html: `    { <span class="tok-prop">"id"</span>: <span class="tok-str">"${s.name}"</span>, <span class="tok-prop">"durationInFrames"</span>: <span class="tok-num">${s.duration}</span>, <span class="tok-prop">"opaque"</span>: <span class="tok-kw">${s.opaque}</span> }${i < ranges.length - 1 ? ',' : ''}`
+            })),
+            { k: 'f1', html: `  ]` },
+            { k: 'f2', html: `}` }
+          ];
+        }
+
+        // Flatten multi-line entries cleanly
+        const flat = [];
+        lines.forEach((item) => {
+          item.html.split('\n').forEach((sub) => flat.push({ k: item.k, html: sub }));
+        });
+
+        viewer.innerHTML = flat.map((line, idx) => `
+          <div class="code-line${flashKey && line.k === flashKey ? ' flash' : ''}">
+            <span class="code-ln">${idx + 1}</span>
+            <span>${line.html}</span>
+          </div>
+        `).join('');
+      }
+
+      // ==================== INTERACTIVE TIMELINE SCRUBBING & RESIZING ====================
+      function seekTo(frame) {
+        const maxFrame = Math.max(1, getTotalFrames() - 1);
+        state.currentFrame = Math.max(0, Math.min(maxFrame, Math.round(frame)));
+        const activeScene = getSceneAtFrame(state.currentFrame);
+        state.selectedSceneId = activeScene.id;
+        updatePlayheadUI();
+        renderStage();
+        renderExplorerTree();
+      }
+
+      const rulerEl = document.getElementById('timelineRuler');
+      const tracksViewport = document.getElementById('tracksViewport');
+      let isScrubbing = false;
+
+      function scrubFromPointer(clientX) {
+        const rect = tracksViewport.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        seekTo(ratio * getTotalFrames());
+      }
+
+      rulerEl.addEventListener('mousedown', (e) => {
+        isScrubbing = true;
+        scrubFromPointer(e.clientX);
+      });
+
+      let resizingSceneId = null;
+      let resizeStartX = 0;
+      let resizeInitialDuration = 0;
+
+      function startClipResize(e, sceneId) {
+        resizingSceneId = sceneId;
+        resizeStartX = e.clientX;
+        const sc = state.scenes.find((s) => s.id === sceneId);
+        resizeInitialDuration = sc ? sc.duration : 240;
+      }
+
+      window.addEventListener('mousemove', (e) => {
+        if (isScrubbing) {
+          scrubFromPointer(e.clientX);
+        } else if (resizingSceneId) {
+          const rect = tracksViewport.getBoundingClientRect();
+          const deltaPx = e.clientX - resizeStartX;
+          const framesPerPx = getTotalFrames() / Math.max(1, rect.width);
+          const nextDur = Math.max(90, Math.min(420, Math.round((resizeInitialDuration + deltaPx * framesPerPx) / 6) * 6));
+          const sc = state.scenes.find((s) => s.id === resizingSceneId);
+          if (sc && sc.duration !== nextDur) {
+            sc.duration = nextDur;
+            renderTimeline();
+            renderExplorerTree();
+            renderCodeSync(sc.id);
+            renderStage();
+          }
+        } else if (isDraggingDiff) {
+          const vpRect = document.getElementById('stageViewport').getBoundingClientRect();
+          const pct = Math.max(5, Math.min(95, ((e.clientX - vpRect.left) / vpRect.width) * 100));
+          state.diffSplitPct = pct;
+          document.getElementById('diffDivider').style.left = `${pct}%`;
+          renderStage();
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        isScrubbing = false;
+        resizingSceneId = null;
+        isDraggingDiff = false;
+      });
+
+      // Split Diff Curtain Drag
+      let isDraggingDiff = false;
+      document.getElementById('diffDivider').addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        isDraggingDiff = true;
+      });
+
+      // ==================== PLAYBACK LOOP ====================
+      let lastTick = 0;
+      function togglePlay(force) {
+        state.playing = typeof force === 'boolean' ? force : !state.playing;
+        const icon = document.getElementById('tpPlayIcon');
+        const dot = document.getElementById('clockDot');
+        if (state.playing) {
+          icon.innerHTML = '<rect x="3.8" y="3" width="3" height="10" rx="0.8"/><rect x="9.2" y="3" width="3" height="10" rx="0.8"/>';
+          dot.classList.add('pulsing');
+          lastTick = performance.now();
+          requestAnimationFrame(tickPlayback);
+        } else {
+          icon.innerHTML = '<path d="M4.5 3.2v9.6a.6.6 0 00.92.5l7.4-4.8a.6.6 0 000-1l-7.4-4.8a.6.6 0 00-.92.5z"/>';
+          dot.classList.remove('pulsing');
+          document.getElementById('clockText').textContent = 'WebAudio · 0.00ms';
+        }
+      }
+
+      function tickPlayback(now) {
+        if (!state.playing) return;
+        const dt = now - lastTick;
+        if (dt >= 1000 / FPS) {
+          const advance = Math.max(1, Math.round(dt / (1000 / FPS)));
+          lastTick = now;
+          const total = getTotalFrames();
+          state.currentFrame = (state.currentFrame + advance) % total;
+          const drift = ((Math.sin(now * 0.004) * 0.04)).toFixed(2);
+          document.getElementById('clockText').textContent = `WebAudio · ${drift >= 0 ? '+' : ''}${drift}ms`;
+          updatePlayheadUI();
+          renderStage();
+        }
+        requestAnimationFrame(tickPlayback);
+      }
+
+      // ==================== SCENARIO SWITCHER ====================
+      function applyScenario(scenario) {
+        state.scenario = scenario;
+        document.getElementById('scenarioSelect').value = scenario;
+
+        // Reset baseline
+        state.damping = 28.0;
+        state.stiffness = 180;
+        state.fullnessPct = 72.4;
+        state.livingHoldFrames = 12;
+        state.lufs = -14.0;
+        state.splitDiff = false;
+        state.diffDelta = 0.00;
+        state.armoryPreview = null;
+
+        if (scenario === 'nominal') {
+          seekTo(120);
+          activateRightTab('hud');
+          showToast('Scenario: Nominal Clean — All 4 Anti-Slop Gates PASS', 'success');
+        } else if (scenario === 'hb17') {
+          state.damping = 10.5;
+          state.stiffness = 220;
+          seekTo(42);
+          activateRightTab('hud');
+          showToast('HB17 Spring Overshoot triggered — Export locked until critically damped', 'error');
+        } else if (scenario === 'hb12') {
+          state.fullnessPct = 4.0;
+          seekTo(120);
+          activateRightTab('hud');
+          showToast('HB12 Sparse Warning: Active occupancy dropped to 4.0%', 'info');
+        } else if (scenario === 'hb18') {
+          state.livingHoldFrames = 42;
+          seekTo(760);
+          activateRightTab('hud');
+          showToast('HB18 Dead-Hold Blocker: 42f static frame window (>30f max)', 'error');
+        } else if (scenario === 'opaque') {
+          seekTo(260);
+          state.selectedSceneId = 'act02';
+          activateRightTab('code');
+          showToast('🔒 OPAQUE_USER_CODE Lock active on Act02_DynamicGrid — try dragging its timeline handle', 'error');
+        } else if (scenario === 'diff') {
+          state.splitDiff = true;
+          state.diffSplitPct = 48;
+          state.diffDelta = 0.00;
+          seekTo(540);
+          showToast('Split Diff Curtain + Turbo Heatmap active (D̄ = 0.00)', 'info');
+        }
+
+        syncSplitDiffUI();
+        renderAll();
+      }
+
+      function syncSplitDiffUI() {
+        const vp = document.getElementById('stageViewport');
+        const btn = document.getElementById('splitDiffToggle');
+        const pill = document.getElementById('diffMetricPill');
+        vp.classList.toggle('diff-active', state.splitDiff);
+        btn.classList.toggle('active', state.splitDiff);
+        pill.style.display = state.splitDiff ? 'inline-flex' : 'none';
+        document.getElementById('diffDivider').style.left = `${state.diffSplitPct}%`;
+        document.getElementById('diffMetricText').textContent = `D̄ = ${state.diffDelta.toFixed(2)} · PASS`;
+      }
+
+      // ==================== AI DIRECTOR LOGIC ====================
+      function appendChat(role, html) {
+        const thread = document.getElementById('chatThread');
+        const msg = document.createElement('div');
+        msg.className = `chat-msg ${role}`;
+        msg.innerHTML = role === 'ai'
+          ? `<div class="chat-msg-head"><span style="color:var(--bronze);">AI DIRECTOR</span><span class="mono">APPLIED</span></div>${html}`
+          : html;
+        thread.appendChild(msg);
+        thread.scrollTop = thread.scrollHeight;
+      }
+
+      function handleAiPrompt(raw) {
+        const text = raw.trim();
+        if (!text) return;
+        appendChat('user', text);
+        const low = text.toLowerCase();
+
+        if (low.includes('overshoot') || low.includes('damping') || low.includes('spring') || low.includes('hb17')) {
+          const crit = Math.ceil(2 * Math.sqrt(state.stiffness) * 2) / 2;
+          state.damping = crit;
+          renderAll('sp');
+          appendChat('ai', `Applied critical damping (<code class="mono">c = ${crit.toFixed(1)}</code> for <code class="mono">k = ${state.stiffness}</code>). <strong>HB17</strong> overshoot is now <strong>0.0%</strong> and Export is unlocked.`);
+          showToast(`AI Director: Applied critical damping (c = ${crit.toFixed(1)})`, 'success');
+        } else if (low.includes('180') || low.includes('tighten') || low.includes('act01')) {
+          state.scenes[0].duration = 180;
+          renderAll('act01');
+          appendChat('ai', `Mutated <code class="mono">Act01_HeroTitle</code> MDZ duration to <code class="mono">durationInFrames={180}</code> (3.00s). Rippled downstream scenes and synced TSX.`);
+          showToast('AI Director: Act01_HeroTitle tightened to 180f', 'success');
+        } else if (low.includes('j-cut') || low.includes('jcut') || low.includes('-33ms') || low.includes('audio')) {
+          state.jCutFrame = 298;
+          state.jCutLeadMs = -33;
+          state.jCutHighlight = true;
+          seekTo(298);
+          renderAll('jcut');
+          auditionCue('jcut');
+          appendChat('ai', `Inserted Earshot J-Cut cue at <code class="mono">F298 (-33ms lead)</code> with <code class="mono">-9.0 dB</code> ducking envelope. BS.1770-4 remains <strong>-14.0 LUFS</strong>.`);
+        } else if (low.includes('hold') || low.includes('hb18')) {
+          state.livingHoldFrames = 12;
+          renderAll();
+          appendChat('ai', `Injected subtle 60fps micro-parallax drift into Outro. <strong>HB18</strong> static window reduced to <code class="mono">12 / 30f</code>.`);
+        } else if (low.includes('sparse') || low.includes('hb12') || low.includes('density')) {
+          state.fullnessPct = 72.4;
+          renderAll();
+          appendChat('ai', `Restored bronze orbital arcs and architectural keynote grid. <strong>HB12</strong> visual fullness restored to <code class="mono">72.4%</code>.`);
+        } else {
+          appendChat('ai', `Analyzed directive: <em>"${text}"</em>. Timeline is locked at <strong>60fps</strong> (${getTotalFrames()}f total). Try asking to fix overshoot, tighten Act01 to 180f, or add a -33ms J-Cut cue.`);
+        }
+      }
+
+      // ==================== EXPORT PRE-FLIGHT MODAL ====================
+      const exportModal = document.getElementById('exportModal');
+      let exportTimers = [];
+
+      function clearExportTimers() {
+        exportTimers.forEach((id) => clearTimeout(id));
+        exportTimers = [];
+      }
+
+      function openExportModal() {
+        clearExportTimers();
+        exportModal.classList.add('open');
+        const g = getGateStatus();
+        const list = document.getElementById('preflightList');
+        const dyn = document.getElementById('modalDynamicArea');
+        const foot = document.getElementById('modalFooter');
+
+        const checks = [
+          { id: 'hb17', label: 'HB17 · Spring Overshoot (≤ 8.0%)', ok: !g.hb17Blocked, detail: `${g.spring.overshootPct.toFixed(1)}%` },
+          { id: 'hb12', label: 'HB12 · Visual Fullness', ok: !g.hb12Warning, warn: g.hb12Warning, detail: `${state.fullnessPct.toFixed(1)}%` },
+          { id: 'hb18', label: 'HB18 · Living Hold (≤ 30f)', ok: !g.hb18Blocked, detail: `${state.livingHoldFrames}f / 30f` },
+          { id: 'hb19', label: 'HB19 · BS.1770-4 Loudness', ok: !g.hb19Blocked, detail: `${state.lufs.toFixed(1)} LUFS` }
+        ];
+
+        list.innerHTML = checks.map((c) => `
+          <div class="pf-row" id="pf-${c.id}">
+            <span>${c.label}</span>
+            <span class="badge" style="background:rgba(255,255,255,0.06);color:var(--text-tertiary);">CHECKING...</span>
+          </div>
+        `).join('');
+        dyn.innerHTML = '';
+        foot.innerHTML = `<button class="btn-secondary" id="modalCloseDyn">Cancel</button>`;
+        document.getElementById('modalCloseDyn').onclick = closeExportModal;
+
+        checks.forEach((c, idx) => {
+          exportTimers.push(setTimeout(() => {
+            const row = document.getElementById(`pf-${c.id}`);
+            if (!row) return;
+            const badgeCls = !c.ok ? (c.warn ? 'badge-warn' : 'badge-block') : 'badge-pass';
+            const badgeTxt = !c.ok ? (c.warn ? `WARN · ${c.detail}` : `FAIL · ${c.detail}`) : `PASS · ${c.detail}`;
+            row.innerHTML = `<span>${c.label}</span><span class="badge ${badgeCls}">${badgeTxt}</span>`;
+          }, 140 * (idx + 1)));
+        });
+
+        exportTimers.push(setTimeout(() => {
+          if (g.anyBlocked) {
+            const exitCode = g.hb18Blocked
+              ? 'EXIT_CODE_HB18_LIVING_HOLD_VIOLATION'
+              : g.hb17Blocked
+                ? 'EXIT_CODE_HB17_SPRING_OVERSHOOT_VIOLATION'
+                : 'EXIT_CODE_HB19_LOUDNESS_VIOLATION';
+            dyn.innerHTML = `
+              <div class="exit-code-box">
+                <strong class="mono">${exitCode}</strong>
+                <span>Export halted by VAC Anti-Slop Pre-Flight Gate. Remediate blocker(s) before muxing master MP4.</span>
+              </div>
+            `;
+            foot.innerHTML = `
+              <button class="btn-secondary" id="modalCloseDyn2">Close</button>
+              <button class="export-btn" id="autoRemediateBtn">Auto-Remediate & Re-Run</button>
+            `;
+            document.getElementById('modalCloseDyn2').onclick = closeExportModal;
+            document.getElementById('autoRemediateBtn').onclick = () => {
+              state.damping = Math.ceil(2 * Math.sqrt(state.stiffness) * 2) / 2;
+              state.livingHoldFrames = 12;
+              state.fullnessPct = 72.4;
+              state.lufs = -14.0;
+              renderAll('sp');
+              openExportModal();
+            };
+          } else {
+            const total = getTotalFrames();
+            dyn.innerHTML = `
+              <div class="export-progress-box">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;">
+                  <span id="expStatusText">Encoding ProRes / H.264 BT.709...</span>
+                  <span class="mono" id="expFrameCounter">0 / ${total}f</span>
+                </div>
+                <div class="meter-bar-track">
+                  <div class="meter-bar-fill" id="expProgressBar" style="width:0%;background:var(--apple-blue);"></div>
+                </div>
+                <div class="mono" style="font-size:10.5px;color:var(--text-secondary);">Muxing Earshot -14.0 LUFS · 48kHz AAC-LC</div>
+              </div>
+            `;
+            let pct = 0;
+            const step = () => {
+              pct = Math.min(100, pct + 14);
+              const bar = document.getElementById('expProgressBar');
+              const cnt = document.getElementById('expFrameCounter');
+              const st = document.getElementById('expStatusText');
+              if (!bar) return;
+              bar.style.width = `${pct}%`;
+              cnt.textContent = `${Math.round((pct / 100) * total)} / ${total}f`;
+              if (pct < 100) {
+                exportTimers.push(setTimeout(step, 110));
+              } else {
+                bar.style.background = 'var(--apple-green)';
+                st.textContent = 'Export Complete · Bronze_Heritage_60fps.mp4';
+                foot.innerHTML = `<button class="export-btn" id="modalDoneBtn" style="background:var(--apple-green);color:#09140C;">Done</button>`;
+                document.getElementById('modalDoneBtn').onclick = closeExportModal;
+              }
+            };
+            exportTimers.push(setTimeout(step, 120));
+          }
+        }, 680));
+      }
+
+      function closeExportModal() {
+        clearExportTimers();
+        exportModal.classList.remove('open');
+      }
+
+      // ==================== TAB & PANEL SWITCHING ====================
+      function activateLeftTab(tab) {
+        document.querySelectorAll('[data-left-tab]').forEach((b) => b.classList.toggle('active', b.dataset.leftTab === tab));
+        document.querySelectorAll('.left-pane').forEach((p) => p.classList.remove('active'));
+        document.getElementById(`pane-${tab}`).classList.add('active');
+        const titles = { explorer: ['Explorer · Scenes', '4 ACTS'], armory: ['Template Armory', '287 ITEMS'], earshot: ['Earshot Audio', '-14 LUFS'] };
+        document.getElementById('leftDrawerTitle').textContent = titles[tab][0];
+        document.getElementById('leftDrawerBadge').textContent = titles[tab][1];
+        document.getElementById('leftDrawer').classList.remove('collapsed');
+        document.getElementById('toggleLeftBtn').classList.add('active');
+      }
+
+      function activateRightTab(tab) {
+        document.querySelectorAll('[data-right-tab]').forEach((b) => b.classList.toggle('active', b.dataset.rightTab === tab));
+        document.querySelectorAll('.right-pane').forEach((p) => p.classList.remove('active'));
+        document.getElementById(`pane-${tab}`).classList.add('active');
+        document.getElementById('rightDrawer').classList.remove('collapsed');
+        document.getElementById('toggleRightBtn').classList.add('active');
+      }
+
+      function renderAll(codeFlashKey = null) {
+        renderExplorerTree();
+        renderTimeline();
+        renderAntiSlopHUD();
+        renderCodeSync(codeFlashKey);
+        renderStage();
+      }
+
+      // ==================== EVENT WIRING ====================
+      document.querySelectorAll('[data-left-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => activateLeftTab(btn.dataset.leftTab));
+      });
+      document.querySelectorAll('[data-right-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => activateRightTab(btn.dataset.rightTab));
+      });
+
+      document.getElementById('toggleLeftBtn').addEventListener('click', (e) => {
+        const drawer = document.getElementById('leftDrawer');
+        const collapsed = drawer.classList.toggle('collapsed');
+        e.currentTarget.classList.toggle('active', !collapsed);
+      });
+      document.getElementById('toggleRightBtn').addEventListener('click', (e) => {
+        const drawer = document.getElementById('rightDrawer');
+        const collapsed = drawer.classList.toggle('collapsed');
+        e.currentTarget.classList.toggle('active', !collapsed);
+      });
+
+      document.querySelectorAll('#engineSwitcher button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#engineSwitcher button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.engine = btn.dataset.engine;
+          const labels = { remotion: 'Remotion 4.x', hyperframes: 'HyperFrames HTML', svg: 'Vector / SVG IR' };
+          document.getElementById('specEngine').textContent = labels[state.engine];
+          renderCodeSync('h1');
+          renderStage();
+        });
+      });
+
+      document.getElementById('splitDiffToggle').addEventListener('click', () => {
+        state.splitDiff = !state.splitDiff;
+        syncSplitDiffUI();
+        renderStage();
+      });
+
+      document.getElementById('scenarioSelect').addEventListener('change', (e) => {
+        applyScenario(e.target.value);
+      });
+
+      document.getElementById('exportBtn').addEventListener('click', openExportModal);
+      document.getElementById('closeModalBtn').addEventListener('click', closeExportModal);
+      document.getElementById('exportModal').addEventListener('click', (e) => {
+        if (e.target === exportModal) closeExportModal();
+      });
+
+      // Transport Controls
+      document.getElementById('tpPlayBtn').addEventListener('click', () => togglePlay());
+      document.getElementById('tpStartBtn').addEventListener('click', () => seekTo(0));
+      document.getElementById('tpNextBtn').addEventListener('click', () => {
+        const ranges = getSceneRanges();
+        const next = ranges.find((r) => r.from > state.currentFrame) || ranges[0];
+        seekTo(next.from + 12);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlay();
+        }
+      });
+
+      // Spring Physics Sliders & Critical Damping Fix
+      document.getElementById('dampingSlider').addEventListener('input', (e) => {
+        state.damping = parseFloat(e.target.value);
+        renderAntiSlopHUD();
+        renderTimeline();
+        renderCodeSync('sp');
+        renderStage();
+      });
+      document.getElementById('stiffnessSlider').addEventListener('input', (e) => {
+        state.stiffness = parseFloat(e.target.value);
+        renderAntiSlopHUD();
+        renderTimeline();
+        renderCodeSync('sp');
+        renderStage();
+      });
+      document.getElementById('applyCriticalDampingBtn').addEventListener('click', () => {
+        const crit = Math.ceil(2 * Math.sqrt(state.stiffness) * 2) / 2;
+        state.damping = crit;
+        renderAll('sp');
+        showToast(`Critical damping applied (c = ${crit.toFixed(1)}) — HB17 PASS`, 'success');
+      });
+
+      document.getElementById('fixHb12Btn').addEventListener('click', () => {
+        state.fullnessPct = 72.4;
+        renderAll();
+        showToast('HB12 Visual Fullness restored to 72.4% Optimal', 'success');
+      });
+      document.getElementById('fixHb18Btn').addEventListener('click', () => {
+        state.livingHoldFrames = 12;
+        renderAll();
+        showToast('HB18 Micro-Parallax injected — 12 / 30f PASS', 'success');
+      });
+
+      // Armory Search & Category Pills
+      let activeArmoryCat = 'all';
+      document.getElementById('armorySearch').addEventListener('input', (e) => {
+        renderArmory(e.target.value, activeArmoryCat);
+      });
+      document.querySelectorAll('#armoryCats .cat-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#armoryCats .cat-pill').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeArmoryCat = btn.dataset.cat;
+          renderArmory(document.getElementById('armorySearch').value, activeArmoryCat);
+        });
+      });
+
+      // Earshot Audition Buttons
+      document.querySelectorAll('.audition-btn').forEach((btn) => {
+        btn.addEventListener('click', () => auditionCue(btn.dataset.cue));
+      });
+
+      // AI Director Form & Quick Chips
+      document.getElementById('chatForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('chatInput');
+        handleAiPrompt(input.value);
+        input.value = '';
+      });
+      document.querySelectorAll('.chip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => handleAiPrompt(btn.dataset.prompt));
+      });
+
+      // Expose clean verification hook for headless Chrome QA
+      window.__VAC_PROTOTYPE__ = {
+        getState: () => ({ ...state, totalFrames: getTotalFrames(), gates: getGateStatus() }),
+        applyScenario,
+        activateLeftTab,
+        activateRightTab,
+        openExportModal,
+        closeExportModal,
+        seekTo
+      };
+
+      // ==================== INITIAL BOOT ====================
+      renderArmory();
+      syncSplitDiffUI();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
