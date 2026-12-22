@@ -9,3 +9,9 @@ All coding and auditing agents (including Antigravity and Codex CLI) working in 
    - Never use symlinks or Windows junctions inside `VAC_TEMP_ROOT`; `vacTemp` enforces full `realpath` boundary checks on every path segment.
    - Direct calls to `os.tmpdir()`, `tempfile.mkdtemp()`, or `$env:TEMP` for `vac-cdp-*`, `vac-m13-*`, `vac-flag-*`, `vac-ab-*`, or `vac-dxva-*` are prohibited.
    - Always release Chrome harnesses via `await harness.closeAsync()` and release temp dirs in `try/finally`, never delete unmanaged directories or directories with an active PID / `< 30 min` mtime, and archive permanent audit evidence under `reports/audits/`.
+
+2. **Fixed 5-Role Swarm Charter & Independent Audit Protocol (`VAC-STUDIO-DEV-CHARTER.md`)**:
+   - Read and obey [VAC-STUDIO-DEV-CHARTER.md](VAC-STUDIO-DEV-CHARTER.md) for all VAC Studio milestones (M5–M8+).
+   - Enforce the fixed 5-role topology (`Coordinator`, `Feature Dev Workers` in disjoint `share` workspaces, `Integrator` as sole Wave-2 owner of `App.tsx`/`server/index.ts`/`package.json`, `Independent Auditor`, and `Release Shipper`) and the 6-stage Dev → Audit → Acceptance loop (Stage 0 Prototype/PRD sign-off through Stage 5 User UAT handoff).
+   - Independent Audits MUST be executed by a read-only auditor pinned to **`gemini-4-carbon-medium` (Gemini Carbon Medium)** inside an isolated `D:\VacTemp\audit\` worktree with real Chrome CDP E2E, adversarial negative controls, and zero-echo verification; no milestone may merge to `main` without a binding `PASSED` verdict.
+   - Zero threshold weakening, strict PowerShell 5.1 compatibility on Windows, and zero untracked file pollution in the repository.
