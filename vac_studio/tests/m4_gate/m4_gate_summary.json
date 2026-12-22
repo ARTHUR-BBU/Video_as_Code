@@ -1,0 +1,122 @@
+{
+  "acceptanceGate": "M4_STUDIO_E2E_INTEGRATION",
+  "standard": "ISO/IEC/IEEE 29148:2018 (M4 Real Headless Chrome + Daemon WS)",
+  "evaluatedAt": "2026-12-22T05:30:22.999Z",
+  "totalDurationSeconds": 11.23,
+  "criteria": {
+    "m4StudioE2E": {
+      "suiteId": "M4-STUDIO-E2E-INTEGRATION",
+      "standard": "ISO/IEC/IEEE 29148:2018 (M4 Real Headless Chrome + Daemon WS)",
+      "evaluatedAt": "2026-12-22T05:30:20.567Z",
+      "daemonPort": 9720,
+      "viewportUrl": "http://127.0.0.1:8854",
+      "uncaughtPageErrors": [],
+      "consoleErrors": [],
+      "flows": {
+        "flow1_liveHud": {
+          "flowId": "FLOW-1-TC-HUD-01-02",
+          "name": "Live Anti-Slop HUD (HB17 Overshoot Lock/Fix + HB12 Sparse Warning)",
+          "passed": true,
+          "durationMs": 392.34,
+          "metrics": {
+            "hb17BlockedState": {
+              "hb17Severity": "BLOCKER",
+              "hb17Color": "RED",
+              "renderLockedAttr": "true",
+              "renderDisabled": true,
+              "fixBtnExists": true
+            },
+            "hb17ClearedState": {
+              "hb17Severity": "PASS",
+              "renderLockedAttr": "false",
+              "renderDisabled": false
+            },
+            "hb12SparseState": {
+              "hb12Severity": "WARNING",
+              "hb12Color": "YELLOW",
+              "timelineWarningVisible": true,
+              "timelineWarningText": "⚠ HB12: HB12: Visual fullness 4.0% outside 70-80%"
+            }
+          }
+        },
+        "flow2_liveEarshotBank": {
+          "flowId": "FLOW-2-TC-EARSHOT-01",
+          "name": "Live Earshot Bank (BS.1770 -14.0 LUFS, -33 ms, -9.0 dB, HB19 CLEAR, Audition)",
+          "passed": true,
+          "durationMs": 331.74,
+          "metrics": {
+            "lufsText": "BS.1770-4 Int-14.0 LUFSTarget -14.0 LUFS",
+            "jCutText": "J-Cut Lead-33 ms · F298Psychoacoustic bias",
+            "notchText": "Stop-Down Notch-9.0 dBF270→F300",
+            "hb19Text": "HB19 PumpingCLEARΔ 0.00 dB",
+            "hb19Violated": "false",
+            "auditionBtnExists": true,
+            "postClickText": "Stop Mix"
+          }
+        },
+        "flow3_preflightExportGateRpc": {
+          "flowId": "FLOW-3-TC-HUD-03",
+          "name": "Pre-Flight Export Gate RPC (30f Dead-Hold Blocked vs Clean Ready)",
+          "passed": true,
+          "durationMs": 45.55,
+          "metrics": {
+            "blocked": true,
+            "blockedExitCode": "EXIT_CODE_HB18_LIVING_HOLD_VIOLATION",
+            "blockedNumericExitCode": 18,
+            "cleanOk": true,
+            "cleanStatus": "READY_FOR_RENDER",
+            "cleanJobId": "vac_render_1797917419693_0001"
+          }
+        },
+        "flow4_opaqueLockAndFsWatcher": {
+          "flowId": "FLOW-4-TC-AST-01-03",
+          "name": "Opaque Lock Badge/Toast + FS Watcher Notification <= 300ms",
+          "passed": true,
+          "durationMs": 651.47,
+          "metrics": {
+            "watchStatus": "WATCHING",
+            "fsWatcherLatencyMs": 178.47,
+            "budgetMs": 300,
+            "hasOpaqueScene": true,
+            "hasMutatedDuration": true,
+            "opaqueBadgeCount": 3,
+            "toastText": "🔒🔒 OPAQUE_USER_CODE — Scene02_Dynamic: DYNAMIC_EXPRESSION"
+          }
+        },
+        "flow5_vectorHost": {
+          "flowId": "FLOW-5-WBS-1.4",
+          "name": "VectorHost (motion2code) Mount & Frame-Accurate Seek",
+          "passed": true,
+          "durationMs": 158.21,
+          "metrics": {
+            "frame240Check": {
+              "iframeAttr": "240",
+              "innerDocAttr": "240"
+            },
+            "frame480Check": {
+              "iframeAttr": "480",
+              "innerDocAttr": "480"
+            }
+          }
+        },
+        "flow6_splitDiffView": {
+          "flowId": "FLOW-6-TC-DIFF-01",
+          "name": "SplitDiffView Toggle & Metrics Badge Render",
+          "passed": true,
+          "durationMs": 58.63,
+          "metrics": {
+            "viewVisible": true,
+            "badgeVisible": true,
+            "badgeText": "D̄=0.00|maxΔ=0.00|1.90ms|0px",
+            "splitPercent": "50",
+            "heatmapEnabled": "true"
+          }
+        }
+      },
+      "passedFlows": 6,
+      "totalFlows": 6,
+      "verdict": "PASSED"
+    }
+  },
+  "overallVerdict": "M4_GATE_PASSED"
+}
