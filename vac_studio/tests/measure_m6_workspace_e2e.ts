@@ -369,19 +369,54 @@ export async function runM6WorkspaceE2ESuite(): Promise<M6WorkspaceE2ESummary> {
         40
       );
 
+      // Wait 450ms past ProjectFileWatcher 50ms debounce to verify watcher broadcast preserves titles & opaque width
+      await new Promise((r) => setTimeout(r, 450));
+
       const diskAfterSave = fs.readFileSync(bronzeVideoPath, 'utf-8');
-      const explorerText = await harness.evaluate<string>(
-        `document.querySelector('[data-testid="explorer-scene-Act1_HeroTitle"]')?.textContent ?? ''`
-      );
+      const postWatcherState = await harness.evaluate<{
+        explorerAct1Text: string;
+        timelineAct1Text: string;
+        explorerAct4Text: string;
+        act4WidthPx: number;
+      }>(`(() => {
+        const exp1 = document.querySelector('[data-testid="explorer-scene-Act1_HeroTitle"]');
+        const tl1 = document.querySelector('[data-testid="scene-block-Act1_HeroTitle"]');
+        const exp4 = document.querySelector('[data-testid="explorer-scene-Act4_DynamicGrid"]');
+        const tl4 = document.querySelector('[data-testid="scene-block-Act4_DynamicGrid"]');
+        return {
+          explorerAct1Text: exp1?.textContent ?? '',
+          timelineAct1Text: tl1?.textContent ?? '',
+          explorerAct4Text: exp4?.textContent ?? '',
+          act4WidthPx: tl4 ? Math.round(tl4.getBoundingClientRect().width) : 0
+        };
+      })()`);
+
       const diskUpdated = diskAfterSave.includes('durationInFrames={210}');
-      const timelineUpdated = explorerText.includes('210');
+      const timelineUpdated = postWatcherState.explorerAct1Text.includes('210');
+      const act1TitlesPreserved =
+        postWatcherState.explorerAct1Text.includes('Act1_HeroTitle') &&
+        postWatcherState.timelineAct1Text.includes('Act1_HeroTitle');
+      const act4NotNegative = !postWatcherState.explorerAct4Text.includes('-1');
+      const act4VisibleOnTimeline = postWatcherState.act4WidthPx > 20;
 
       flow2 = {
         flowId: 'FLOW-2-CODE-TO-DISK-TO-TIMELINE',
-        name: 'Code -> Disk -> Timeline Sync (270 -> 210)',
-        passed: diskUpdated && timelineUpdated,
+        name: 'Code -> Disk -> Timeline Sync (270 -> 210) + Post-Watcher Title & Opaque Width Guard',
+        passed:
+          diskUpdated &&
+          timelineUpdated &&
+          act1TitlesPreserved &&
+          act4NotNegative &&
+          act4VisibleOnTimeline,
         durationMs: +(performance.now() - f2Start).toFixed(2),
-        metrics: { diskUpdated, timelineUpdated, explorerText }
+        metrics: {
+          diskUpdated,
+          timelineUpdated,
+          act1TitlesPreserved,
+          act4NotNegative,
+          act4VisibleOnTimeline,
+          ...postWatcherState
+        }
       };
     } catch (err: any) {
       flow2 = {
@@ -520,20 +555,64 @@ export async function runM6WorkspaceE2ESuite(): Promise<M6WorkspaceE2ESummary> {
       const diskAfterOpaquePrompt = fs.readFileSync(bronzeVideoPath, 'utf-8');
       const zeroOpaqueDiskMutation = diskAfterOpaquePrompt === diskBeforeOpaquePrompt;
 
+      // 4C: Built-in Quick-Action chip ai-chip-tighten-act1 emits SCENE_DURATION_PATCH in BOTH zh and en
+      const countBeforeZhChip = await harness.evaluate<number>(
+        `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length`
+      );
+      await harness.evaluate(`document.querySelector('[data-testid="ai-chip-tighten-act1"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length > ${countBeforeZhChip}`,
+        8000,
+        40
+      );
+      const countAfterZhChip = await harness.evaluate<number>(
+        `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length`
+      );
+
+      await harness.evaluate(`document.querySelector('[data-testid="lang-btn-en"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-studio-shell"]')?.getAttribute('data-locale') === 'en'`,
+        4000,
+        30
+      );
+      await harness.evaluate(`document.querySelector('[data-testid="ai-chip-tighten-act1"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length > ${countAfterZhChip}`,
+        8000,
+        40
+      );
+      const countAfterEnChip = await harness.evaluate<number>(
+        `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length`
+      );
+      // Restore ZH locale before Flow 5
+      await harness.evaluate(`document.querySelector('[data-testid="lang-btn-zh"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-studio-shell"]')?.getAttribute('data-locale') === 'zh'`,
+        4000,
+        30
+      );
+
+      const zhTightenChipPassed = countAfterZhChip > countBeforeZhChip;
+      const enTightenChipPassed = countAfterEnChip > countAfterZhChip;
+
       const f4Pass =
         act1DiskUpdatedTo180 &&
         opaqueBannerText.length > 0 &&
-        zeroOpaqueDiskMutation;
+        zeroOpaqueDiskMutation &&
+        zhTightenChipPassed &&
+        enTightenChipPassed;
 
       flow4 = {
         flowId: 'FLOW-4-AI-DIRECTOR-LOCAL-AST-AND-OPAQUE-GUARD',
-        name: 'AI Director Local AST (Act1->180f Disk+Timeline + Act4 OPAQUE Blocked)',
+        name: 'AI Director Local AST (Act1->180f + Act4 OPAQUE Blocked + ZH/EN Tighten Chips)',
         passed: f4Pass,
         durationMs: +(performance.now() - f4Start).toFixed(2),
         metrics: {
           act1DiskUpdatedTo180,
           opaqueBannerText: opaqueBannerText.slice(0, 120),
-          zeroOpaqueDiskMutation
+          zeroOpaqueDiskMutation,
+          zhTightenChipPassed,
+          enTightenChipPassed
         }
       };
     } catch (err: any) {
@@ -565,13 +644,20 @@ export async function runM6WorkspaceE2ESuite(): Promise<M6WorkspaceE2ESummary> {
         `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length`
       );
 
-      await setReactTextareaValue(harness, '[data-testid="ai-prompt-input"]', '修复弹簧超调');
-      await harness.evaluate(`document.querySelector('[data-testid="ai-send-btn"]')?.click()`);
+      // Click built-in ZH Quick-Action chip (contains "HB17" -> must compute damping >= 26, NOT 17!)
+      await harness.evaluate(`document.querySelector('[data-testid="ai-chip-fix-damping"]')?.click()`);
       await harness.waitForCondition(
         `document.querySelectorAll('[data-testid="ai-apply-patch-btn"]').length > ${priorApplyCount}`,
         8000,
         40
       );
+
+      const dampingValue = await harness.evaluate<number>(`(() => {
+        const drawerText = document.querySelector('[data-testid="right-inspector-drawer"]')?.innerText ?? '';
+        const matches = Array.from(drawerText.matchAll(/\\+\\s*damping:\\s*(\\d+(?:\\.\\d+)?)/g));
+        if (matches.length === 0) return 0;
+        return parseFloat(matches[matches.length - 1][1]);
+      })()`);
 
       await harness.evaluate(`(() => {
         const btns = document.querySelectorAll('[data-testid="ai-apply-patch-btn"]');
@@ -590,10 +676,10 @@ export async function runM6WorkspaceE2ESuite(): Promise<M6WorkspaceE2ESummary> {
 
       flow5 = {
         flowId: 'FLOW-5-AI-DIRECTOR-SPRING-FIX-HB17',
-        name: 'AI Director Spring Fix ("修复弹簧超调" -> Apply Patch -> HB17 Clears)',
-        passed: !postFixSnap.exportLocked,
+        name: 'AI Director Spring Fix (ZH Chip -> Critical Damping >= 26 -> HB17 Clears)',
+        passed: !postFixSnap.exportLocked && dampingValue >= 26,
         durationMs: +(performance.now() - f5Start).toFixed(2),
-        metrics: postFixSnap
+        metrics: { ...postFixSnap, dampingValue }
       };
     } catch (err: any) {
       flow5 = {

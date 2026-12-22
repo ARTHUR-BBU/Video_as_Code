@@ -97,7 +97,13 @@ function analyzeOwnershipLines(source: string): OwnershipLineStats {
       continue;
     }
 
-    if (/OPAQUE_USER_CODE|@vac:opaque/i.test(line)) {
+    if (/OPAQUE_USER_CODE|@vac:opaque|opaque\s+procedural/i.test(line)) {
+      opaqueLines += 1;
+      zone = 'opaque';
+      continue;
+    }
+
+    if (/<Sequence\b[^>]*durationInFrames=\{(?!\s*\d+\s*\})/.test(line)) {
       opaqueLines += 1;
       zone = 'opaque';
       continue;
@@ -113,6 +119,10 @@ function analyzeOwnershipLines(source: string): OwnershipLineStats {
       opaqueLines += 1;
     } else if (zone === 'managed') {
       managedLines += 1;
+    }
+
+    if (/<\/Sequence>/i.test(line)) {
+      zone = 'neutral';
     }
   }
 

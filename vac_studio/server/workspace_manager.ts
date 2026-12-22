@@ -335,7 +335,7 @@ function buildWorkspaceMotionIR(
   sourceFps?: number
 ): WorkspaceMotionIR {
   const totalDurationFrames = parseResult.scenes.reduce((acc, scene) => {
-    const dur = scene.durationFrames > 0 ? scene.durationFrames : 0;
+    const dur = scene.durationFrames > 0 ? scene.durationFrames : 180;
     return Math.max(acc, scene.startFrame + dur);
   }, 0);
 

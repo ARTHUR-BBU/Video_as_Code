@@ -232,18 +232,31 @@ function findTargetScene(
     }
   }
 
-  // 2. Act / Scene / Clip ordinal match (EN + ZH)
+  // 2. Act / Scene / Clip ordinal match (EN + ZH, including Chinese numerals 一..十)
+  const zhNumeralMap: Record<string, number> = {
+    一: 1,
+    二: 2,
+    三: 3,
+    四: 4,
+    五: 5,
+    六: 6,
+    七: 7,
+    八: 8,
+    九: 9,
+    十: 10
+  };
   const ordinalPatterns: RegExp[] = [
     /\bact[\s_-]*0*(\d+)\b/i,
     /\bscene[\s_-]*0*(\d+)\b/i,
     /\bclip[\s_-]*0*(\d+)\b/i,
-    /第\s*(\d+)\s*(?:幕|场|镜|个分镜|个场景|片段)/i
+    /第\s*(\d+|[一二三四五六七八九十])\s*(?:幕|场|镜|个分镜|个场景|片段)/i
   ];
 
   for (const pattern of ordinalPatterns) {
     const m = pattern.exec(prompt);
     if (!m) continue;
-    const num = parseInt(m[1], 10);
+    const rawNum = m[1];
+    const num = zhNumeralMap[rawNum] ?? parseInt(rawNum, 10);
     if (!Number.isInteger(num) || num <= 0) continue;
 
     // Try matching scene ID or name carrying the same act/scene/clip number
@@ -276,7 +289,8 @@ function findTargetScene(
 function extractTargetDurationFrames(
   prompt: string,
   matchedSceneText: string,
-  fps: number
+  fps: number,
+  currentDurationFrames?: number
 ): number | null {
   // Strip matched scene token so numbers inside "Act1" / "scene-02" are never misread as frames
   const cleaned = matchedSceneText
@@ -296,6 +310,22 @@ function extractTargetDurationFrames(
     const secs = parseFloat(secMatch[1]);
     if (Number.isFinite(secs) && secs > 0) {
       return Math.max(1, Math.round(secs * fps));
+    }
+  }
+
+  // Relative percentage delta: "收紧 ... 15%", "tighten ... by 15%", "extend ... by 20%"
+  const pctMatch = /(\d+(?:\.\d+)?)\s*%/i.exec(cleaned);
+  if (
+    pctMatch &&
+    typeof currentDurationFrames === 'number' &&
+    Number.isFinite(currentDurationFrames) &&
+    currentDurationFrames > 0
+  ) {
+    const pct = parseFloat(pctMatch[1]);
+    if (Number.isFinite(pct) && pct > 0 && pct < 100) {
+      const isExtend = /(?:延长|加长|增加|放慢|拉长|extend|lengthen|increase|expand|slow)/i.test(cleaned);
+      const factor = isExtend ? 1 + pct / 100 : 1 - pct / 100;
+      return Math.max(1, Math.round(currentDurationFrames * factor));
     }
   }
 
@@ -328,7 +358,7 @@ function isAuditPrompt(prompt: string): boolean {
 }
 
 function isSceneDurationPrompt(prompt: string): boolean {
-  return /(?:改成|调成|调到|改为|设为|延长|缩短|加长|压缩|时长|帧|tighten|extend|shorten|duration|frames?|\d+\s*f\b|\bset\b.*\bto\b|\bact[\s_-]*\d+\b|\bscene[\s_-]*\d+\b|\bclip[\s_-]*\d+\b)/i.test(
+  return /(?:改成|调成|调到|改为|设为|延长|缩短|加长|压缩|收紧|时长|帧|tighten|extend|shorten|duration|frames?|\d+\s*f\b|\bset\b.*\bto\b|\bact[\s_-]*\d+\b|\bscene[\s_-]*\d+\b|\bclip[\s_-]*\d+\b|第\s*(?:\d+|[一二三四五六七八九十])\s*(?:幕|场|镜))/i.test(
     prompt
   );
 }
@@ -340,7 +370,12 @@ function buildSceneDurationResponse(
   const scenes = extractScenes(context);
   const fps = extractFps(context);
   const matched = findTargetScene(prompt, scenes, context?.activeSceneId);
-  const targetFrames = extractTargetDurationFrames(prompt, matched?.matchedText ?? '', fps);
+  const targetFrames = extractTargetDurationFrames(
+    prompt,
+    matched?.matchedText ?? '',
+    fps,
+    matched?.scene.durationFrames
+  );
 
   if (!matched && targetFrames === null) {
     return null;
@@ -426,10 +461,12 @@ function buildSpringParamsResponse(
   const exactCritical = 2 * Math.sqrt(stiffness * mass);
   const criticalDamping = Math.ceil(exactCritical * 100) / 100;
 
-  // Check if the user specified an explicit damping number (e.g. "把阻尼调到 32", "damping to 32")
+  // Check if the user specified an explicit damping number (e.g. "把阻尼调到 32", "damping to 32").
+  // Strip gate identifiers like HB17/HB12/HB18/HB19 first so "HB17" is never misparsed as damping=17.
+  const promptWithoutGateIds = prompt.replace(/\bhb\d+\b/gi, ' ');
   const explicitDampingMatch =
-    /(?:阻尼|damping)[^\d]{0,12}(\d+(?:\.\d+)?)/i.exec(prompt) ??
-    /(?:调到|调成|设为|改为|to|=)\s*(\d+(?:\.\d+)?)/i.exec(prompt);
+    /(?:阻尼|damping)[^\d]{0,12}(\d+(?:\.\d+)?)/i.exec(promptWithoutGateIds) ??
+    /(?:调到|调成|设为|改为|to|=)\s*(\d+(?:\.\d+)?)/i.exec(promptWithoutGateIds);
 
   let targetDamping = criticalDamping;
   let isCustom = false;

@@ -157,12 +157,17 @@ export function App() {
   const [sourceCode, setSourceCode] = useState<string | null>(null);
   const [sourceFilePath, setSourceFilePath] = useState<string | undefined>(undefined);
   const [codeAstStatus, setCodeAstStatus] = useState<LiveCodeAstStatus>('CLEAN');
+  const codeAstStatusRef = useRef<LiveCodeAstStatus>('CLEAN');
   const [codeSyntaxError, setCodeSyntaxError] = useState<string | null>(null);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
 
   useEffect(() => {
     activeProjectIdRef.current = activeProjectId;
   }, [activeProjectId]);
+
+  useEffect(() => {
+    codeAstStatusRef.current = codeAstStatus;
+  }, [codeAstStatus]);
   const opaqueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsNotificationUnsubRef = useRef<(() => void) | null>(null);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
@@ -553,12 +558,11 @@ export function App() {
         (acc, s) => Math.max(acc, (s.startFrame || 0) + Math.max(1, s.durationFrames || 0)),
         0
       );
-      const nextTotal =
+      const incomingTotal =
         typeof incomingIR?.meta?.totalDurationFrames === 'number' && incomingIR.meta.totalDurationFrames > 0
           ? incomingIR.meta.totalDurationFrames
-          : computedTotal > 0
-            ? computedTotal
-            : 900;
+          : 0;
+      const nextTotal = Math.max(incomingTotal, computedTotal) || 900;
       const nextFps =
         typeof projectMeta?.fps === 'number' && projectMeta.fps > 0
           ? projectMeta.fps
@@ -1480,40 +1484,15 @@ export function App() {
         if (notification.method === 'project.fileChanged') {
           const incomingIR = notification.params?.motionIR;
           if (incomingIR && Array.isArray(incomingIR?.tracks?.scenes)) {
-            const targetEngine = activeEngineRef.current;
-            setMotionIRByEngine((prevMap) => {
-              const prev = prevMap[targetEngine];
-              return {
-                ...prevMap,
-                [targetEngine]: {
-                  ...prev,
-                  meta: {
-                    ...prev.meta,
-                    projectId: incomingIR.meta?.projectId ?? prev.meta.projectId,
-                    totalDurationFrames:
-                      typeof incomingIR.meta?.totalDurationFrames === 'number' &&
-                      incomingIR.meta.totalDurationFrames > 0
-                        ? incomingIR.meta.totalDurationFrames
-                        : prev.meta.totalDurationFrames
-                  },
-                  tracks: {
-                    ...prev.tracks,
-                    scenes: incomingIR.tracks.scenes,
-                    fragments:
-                      Array.isArray(incomingIR.tracks.fragments) && incomingIR.tracks.fragments.length > 0
-                        ? incomingIR.tracks.fragments
-                        : prev.tracks.fragments,
-                    audioCues:
-                      Array.isArray(incomingIR.tracks.audioCues) && incomingIR.tracks.audioCues.length > 0
-                        ? incomingIR.tracks.audioCues
-                        : prev.tracks.audioCues
-                  }
-                }
-              };
-            });
+            applyWorkspaceMotionIR(incomingIR);
             setAstSyncStatus('CLEAN');
           }
-          if (activeProjectIdRef.current && rpcClientRef.current?.getState() === 'CONNECTED') {
+          if (
+            activeProjectIdRef.current &&
+            rpcClientRef.current?.getState() === 'CONNECTED' &&
+            codeAstStatusRef.current !== 'DIRTY' &&
+            codeAstStatusRef.current !== 'SYNTAX_ERROR'
+          ) {
             rpcClientRef.current
               .call('project.readSource', { projectId: activeProjectIdRef.current })
               .then((srcRes: any) => {

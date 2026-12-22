@@ -1,13 +1,13 @@
 {
   "acceptanceGate": "M6_REAL_WORKSPACE_CODE_EDITOR_AND_AI_DIRECTOR",
   "standard": "ISO/IEC/IEEE 29148:2018 (M6 Real Headless Chrome CDP + Real Disk Workspace + Daemon WS)",
-  "evaluatedAt": "2026-12-22T14:09:59.401Z",
-  "totalDurationSeconds": 14.71,
+  "evaluatedAt": "2026-12-22T14:27:46.933Z",
+  "totalDurationSeconds": 8.42,
   "criteria": {
     "m6WorkspaceE2E": {
       "suiteId": "M6-WORKSPACE-EDITOR-AI-DIRECTOR-E2E",
       "standard": "ISO/IEC/IEEE 29148:2018 (M6 Real Headless Chrome CDP + Real Disk Workspace + Daemon WS)",
-      "evaluatedAt": "2026-12-22T14:09:56.989Z",
+      "evaluatedAt": "2026-12-22T14:27:45.654Z",
       "daemonPort": 9720,
       "viewportUrl": "http://127.0.0.1:8856",
       "uncaughtPageErrors": [],
@@ -17,7 +17,7 @@
           "flowId": "FLOW-1-WORKSPACE-LIST-CREATE-OPEN",
           "name": "project.list + project.create + project.open -> LiveCodeEditorPanel Loads Disk TSX",
           "passed": true,
-          "durationMs": 924.41,
+          "durationMs": 382.63,
           "metrics": {
             "createdCount": 2,
             "selectedProject": "bronze_heritage",
@@ -28,20 +28,26 @@
         },
         "flow2_codeToDiskToTimelineSync": {
           "flowId": "FLOW-2-CODE-TO-DISK-TO-TIMELINE",
-          "name": "Code -> Disk -> Timeline Sync (270 -> 210)",
+          "name": "Code -> Disk -> Timeline Sync (270 -> 210) + Post-Watcher Title & Opaque Width Guard",
           "passed": true,
-          "durationMs": 1432.79,
+          "durationMs": 1250.75,
           "metrics": {
             "diskUpdated": true,
             "timelineUpdated": true,
-            "explorerText": "Act1_HeroTitleMDZVideo.tsxF0 · 210帧"
+            "act1TitlesPreserved": true,
+            "act4NotNegative": true,
+            "act4VisibleOnTimeline": true,
+            "explorerAct1Text": "Act1_HeroTitleMDZVideo.tsxF0 · 210帧",
+            "timelineAct1Text": "Act1_HeroTitle[210f]",
+            "explorerAct4Text": "Act4_DynamicGrid🔒 OPAQUEVideo.tsxF900 · 180帧",
+            "act4WidthPx": 113
           }
         },
         "flow3_syntaxErrorGuardPreservesDisk": {
           "flowId": "FLOW-3-SYNTAX-ERROR-GUARD",
           "name": "Syntax Error Guard (Error Banner + Draft Preserved + Disk Uncorrupted)",
           "passed": true,
-          "durationMs": 974.51,
+          "durationMs": 397.1,
           "metrics": {
             "errorBannerLength": 164,
             "draftPreserved": true,
@@ -51,29 +57,32 @@
         },
         "flow4_aiDirectorLocalAstAndOpaqueGuard": {
           "flowId": "FLOW-4-AI-DIRECTOR-LOCAL-AST-AND-OPAQUE-GUARD",
-          "name": "AI Director Local AST (Act1->180f Disk+Timeline + Act4 OPAQUE Blocked)",
+          "name": "AI Director Local AST (Act1->180f + Act4 OPAQUE Blocked + ZH/EN Tighten Chips)",
           "passed": true,
-          "durationMs": 738.9,
+          "durationMs": 401.41,
           "metrics": {
             "act1DiskUpdatedTo180": true,
             "opaqueBannerText": "OPAQUE_USER_CODE 保护拦截",
-            "zeroOpaqueDiskMutation": true
+            "zeroOpaqueDiskMutation": true,
+            "zhTightenChipPassed": true,
+            "enTightenChipPassed": true
           }
         },
         "flow5_aiDirectorSpringFixClearsHb17": {
           "flowId": "FLOW-5-AI-DIRECTOR-SPRING-FIX-HB17",
-          "name": "AI Director Spring Fix (\"修复弹簧超调\" -> Apply Patch -> HB17 Clears)",
+          "name": "AI Director Spring Fix (ZH Chip -> Critical Damping >= 26 -> HB17 Clears)",
           "passed": true,
-          "durationMs": 168,
+          "durationMs": 82.97,
           "metrics": {
-            "exportLocked": false
+            "exportLocked": false,
+            "dampingValue": 30.99
           }
         },
         "flow6_pathTraversalNegativeControl": {
           "flowId": "FLOW-6-PATH-TRAVERSAL-NEGATIVE-CONTROL",
           "name": "Path Traversal Negative Control (project.open ../escape Rejected)",
           "passed": true,
-          "durationMs": 4.85,
+          "durationMs": 3.11,
           "metrics": {
             "unixEscapeRejected": true,
             "unixErrorMsg": "RPC Error [-32000]: WORKSPACE_PATH_TRAVERSAL_REJECTED: invalid projectId \"../escape\"",
