@@ -65,14 +65,46 @@ export function App() {
   );
   const [engineReady, setEngineReady] = useState(false);
 
-  // Apple × Antigravity Shell Drawer & Modal State
-  const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
+  // Apple × Antigravity Shell Drawer & Modal State (persisted in localStorage)
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const stored = window.localStorage.getItem('vac_studio_left_drawer_open');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [leftTab, setLeftTab] = useState<LeftRailTab>('explorer');
-  const [rightDrawerOpen, setRightDrawerOpen] = useState(true);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const stored = window.localStorage.getItem('vac_studio_right_drawer_open');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [rightTab, setRightTab] = useState<InspectorTabId>('hud');
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [preflightModalOpen, setPreflightModalOpen] = useState(false);
   const [preflightResult, setPreflightResult] = useState<PreflightResultSummary | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('vac_studio_left_drawer_open', String(leftDrawerOpen));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [leftDrawerOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('vac_studio_right_drawer_open', String(rightDrawerOpen));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [rightDrawerOpen]);
 
   const [templateQuery, setTemplateQuery] = useState('');
   const [templateResults, setTemplateResults] = useState<ArmoryTemplateCard[]>([]);
@@ -1150,6 +1182,7 @@ export function App() {
             hb12Warning={hb12Warning}
             opaqueToastMessage={opaqueToastMessage}
             astSyncStatus={astSyncStatus}
+            locale={locale}
           />
         </main>
 
@@ -1211,13 +1244,13 @@ export function App() {
         preload="auto"
         style={{
           position: 'fixed',
-          width: 160,
-          height: 90,
-          opacity: 1,
-          zIndex: 30,
+          width: 16,
+          height: 16,
+          opacity: 0.001,
+          zIndex: 0,
           pointerEvents: 'none',
-          right: 12,
-          bottom: 12
+          left: 0,
+          bottom: 0
         }}
       />
       <canvas

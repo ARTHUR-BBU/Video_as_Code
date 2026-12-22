@@ -8,7 +8,7 @@ import {
   Film,
   ShieldCheck,
   Sparkles,
-} from 'lucide-react';
+} from '../icons';
 import type { SceneTrackItem } from '../../models/motion_ir';
 
 export type LeftRailTab = 'explorer' | 'armory' | 'earshot';

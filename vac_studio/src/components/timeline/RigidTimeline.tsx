@@ -51,7 +51,43 @@ export interface RigidTimelineProps {
   hb12Warning?: string | boolean | null;
   opaqueToastMessage?: string | null;
   astSyncStatus?: 'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED';
+  locale?: 'zh' | 'en';
 }
+
+const TIMELINE_COPY = {
+  zh: {
+    firstFrame: '跳至首帧 (Home)',
+    lastFrame: '跳至末帧 (End)',
+    play: '播放 (Space)',
+    pause: '暂停 (Space)',
+    clockBadge: 'WebAudio 主时钟',
+    zoomLabel: '缩放',
+    zoomTitle: '时间轴缩放 (50% - 300%)',
+    tracks: {
+      clock: '时钟节拍',
+      scenes: '分镜场景',
+      fragments: '碎词片段',
+      audio: 'Earshot 音效',
+      telemetry: '实时遥测'
+    }
+  },
+  en: {
+    firstFrame: 'First Frame (Home)',
+    lastFrame: 'Last Frame (End)',
+    play: 'Play (Space)',
+    pause: 'Pause (Space)',
+    clockBadge: 'Web Audio Clock',
+    zoomLabel: 'Zoom',
+    zoomTitle: 'Timeline Zoom (50% - 300%)',
+    tracks: {
+      clock: 'Clock & BPM',
+      scenes: 'Scenes',
+      fragments: 'Fragments',
+      audio: 'Earshot',
+      telemetry: 'Telemetry'
+    }
+  }
+} as const;
 
 export const RigidTimeline: React.FC<RigidTimelineProps> = ({
   currentFrame,
@@ -70,8 +106,10 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
   hudWarnings,
   hb12Warning,
   opaqueToastMessage,
-  astSyncStatus
+  astSyncStatus,
+  locale = 'zh'
 }) => {
+  const t = TIMELINE_COPY[locale];
   const effectiveTotalFrames = totalFrames ?? motionIR.meta.totalDurationFrames ?? 900;
   const tracksContainerRef = useRef<HTMLDivElement>(null);
   const [timelineWidth, setTimelineWidth] = useState<number>(1000);
@@ -174,7 +212,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             <button
               onClick={() => onSeek(0)}
               className="p-1.5 rounded hover:bg-[#1f232e] text-slate-400 hover:text-white transition-colors"
-              title="First Frame (Home)"
+              title={t.firstFrame}
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -182,14 +220,14 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
               onClick={onPlayPause}
               data-testid="vac-transport-play"
               className="p-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-sm transition-all"
-              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              title={isPlaying ? t.pause : t.play}
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             </button>
             <button
               onClick={() => onSeek(effectiveTotalFrames - 1)}
               className="p-1.5 rounded hover:bg-[#1f232e] text-slate-400 hover:text-white transition-colors"
-              title="Last Frame (End)"
+              title={t.lastFrame}
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
@@ -210,7 +248,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
           {/* Web Audio Clock Status */}
           <div className="flex items-center space-x-1.5 px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/50 text-emerald-300 text-[10px] font-mono shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>Web Audio Clock (Dual-Tier Validated)</span>
+            <span>{t.clockBadge}</span>
           </div>
 
           {/* Live HUD / HB12 Warnings */}
@@ -242,7 +280,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
 
         {/* Timeline Zoom & Tools */}
         <div className="flex items-center space-x-3 text-slate-400 shrink-0">
-          <span className="text-[11px] font-mono">Zoom: {zoom}%</span>
+          <span className="text-[11px] font-mono">{t.zoomLabel}: {zoom}%</span>
           <input
             type="range"
             min="50"
@@ -252,15 +290,43 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             onChange={(e) => setZoom(Number(e.target.value))}
             data-testid="vac-timeline-zoom-slider"
             className="w-24 h-1 bg-[#1f232e] rounded-lg appearance-none cursor-pointer accent-blue-500"
-            title="Timeline Zoom (50% - 300%)"
+            title={t.zoomTitle}
           />
         </div>
       </div>
 
       {/* Five-Track Rigid Body */}
-      <div className="flex-1 relative flex flex-col overflow-hidden">
+      <div className="flex-1 relative flex overflow-hidden">
+        {/* Dedicated Left Track Header Gutter (zero overlap with ruler, playhead, or clips) */}
+        <div
+          data-testid="vac-timeline-gutter"
+          className="w-[114px] shrink-0 flex flex-col border-r border-white/10 bg-[#14161B] text-[10px] font-medium text-white/60"
+        >
+          <div className="h-7 px-2.5 border-b border-[#232733] flex items-center justify-between">
+            <span className="truncate">{t.tracks.clock}</span>
+            <span className="font-mono text-[9px] text-white/35">{bpm}</span>
+          </div>
+          <div className="h-9 px-2.5 border-b border-[#232733] flex items-center">
+            <span className="truncate">{t.tracks.scenes}</span>
+          </div>
+          <div className="h-8 px-2.5 border-b border-[#232733] flex items-center">
+            <span className="truncate">{t.tracks.fragments}</span>
+          </div>
+          <div className="h-8 px-2.5 border-b border-[#232733] flex items-center">
+            <span className="truncate">{t.tracks.audio}</span>
+          </div>
+          <div className="h-8 px-2.5 border-b border-[#232733] flex items-center gap-1.5">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isDropping ? 'bg-rose-500 animate-ping' : 'bg-cyan-400'
+              }`}
+            />
+            <span className="truncate">{t.tracks.telemetry}</span>
+          </div>
+        </div>
+
         {/* Track Lanes Container */}
-        <div ref={tracksContainerRef} className="relative flex-1 flex flex-col bg-[#0a0b0e]">
+        <div ref={tracksContainerRef} className="relative flex-1 min-w-0 flex flex-col bg-[#0a0b0e]">
           {/* Track 1: 60fps Clock & BPM Grid Ruler */}
           <ClockRulerTrack
             totalFrames={effectiveTotalFrames}
@@ -268,6 +334,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             bpm={bpm}
             zoom={zoom}
             width={timelineWidth}
+            hideInlineLabel
           />
 
           {/* Track 2: Scenes & Cuts */}
@@ -278,18 +345,21 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             onSelectScene={setSelectedSceneId}
             onMutateSceneDuration={onMutateSceneDuration}
             onBlockedOpaqueEdit={onBlockedOpaqueEdit}
+            hideInlineLabel
           />
 
           {/* Track 3: Fragment Chains */}
           <FragmentsTrack
             fragments={motionIR.tracks.fragments}
             totalFrames={effectiveTotalFrames}
+            hideInlineLabel
           />
 
           {/* Track 4: Earshot Audio & Cues */}
           <AudioCuesTrack
             audioCues={motionIR.tracks.audioCues}
             totalFrames={effectiveTotalFrames}
+            hideInlineLabel
           />
 
           {/* Track 5: Realtime Telemetry */}
@@ -300,6 +370,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
             isDropping={isDropping}
             audioDriftMs={0.15}
             astSyncStatus={resolvedAstSyncStatus}
+            hideInlineLabel
           />
 
           {/* Zero-Re-render GPU Canvas Playhead Layer */}

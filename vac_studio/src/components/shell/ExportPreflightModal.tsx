@@ -6,7 +6,7 @@ import {
   ShieldAlert,
   RefreshCw,
   Wrench,
-} from 'lucide-react';
+} from '../icons';
 import type {
   HB17EvaluationResult,
   HB12FrameFullnessResult,
@@ -192,8 +192,8 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
         className="w-full max-w-[520px] rounded-xl overflow-hidden flex flex-col"
         style={{
           background: 'var(--vac-glass-bg, rgba(20, 22, 27, 0.78))',
-          backdropFilter: 'var(--vac-glass-blur, blur(20px))',
-          WebkitBackdropFilter: 'var(--vac-glass-blur, blur(20px))',
+          backdropFilter: 'blur(var(--vac-glass-blur, 20px))',
+          WebkitBackdropFilter: 'blur(var(--vac-glass-blur, 20px))',
           border: '1px solid var(--vac-hairline-strong, rgba(255, 255, 255, 0.14))',
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)',
           color: 'var(--vac-text-primary, #F5F5F7)',

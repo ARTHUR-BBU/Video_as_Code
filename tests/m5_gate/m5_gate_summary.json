@@ -1,35 +1,37 @@
 {
   "acceptanceGate": "M5_APPLE_ANTIGRAVITY_SHELL_AND_I18N",
   "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
-  "evaluatedAt": "2026-12-22T08:15:46.821Z",
-  "totalDurationSeconds": 38.45,
+  "evaluatedAt": "2026-12-22T08:33:50.999Z",
+  "totalDurationSeconds": 11.33,
   "criteria": {
     "m5ShellE2E": {
       "suiteId": "M5-APPLE-ANTIGRAVITY-SHELL-E2E",
       "standard": "ISO/IEC/IEEE 29148:2018 (M5 Real Headless Chrome CDP + Daemon WS)",
-      "evaluatedAt": "2026-12-22T08:15:42.532Z",
+      "evaluatedAt": "2026-12-22T08:33:49.651Z",
       "daemonPort": 9720,
       "viewportUrl": "http://127.0.0.1:8855",
       "uncaughtPageErrors": [],
       "consoleErrors": [],
       "screenshots": {
         "zhPath": "reports/m5/vac_studio_m5_zh.png",
-        "zhBytes": 471284,
+        "zhBytes": 456872,
         "enPath": "reports/m5/vac_studio_m5_en.png",
-        "enBytes": 471484
+        "enBytes": 456544
       },
       "flows": {
         "flow1_defaultZhAndTokens": {
           "flowId": "FLOW-1-DEFAULT-ZH-TOKENS",
           "name": "Default ZH Boot & --vac-bg-canvas Token Loaded",
           "passed": true,
-          "durationMs": 4.66,
+          "durationMs": 6.44,
           "metrics": {
             "shellLocale": "zh",
             "docLang": "zh-CN",
             "vacBgCanvas": "#0D0E11",
+            "topBarBackdropFilter": "blur(20px)",
             "exportBtnText": "导出视频",
             "splitDiffText": "对比视图",
+            "timelineGutterText": "时钟节拍120分镜场景碎词片段Earshot 音效实时遥测",
             "zhPressed": "true"
           }
         },
@@ -37,7 +39,7 @@
           "flowId": "FLOW-2-BILINGUAL-PERSISTENCE",
           "name": "Bilingual EN/中文 Click & Reload Persistence",
           "passed": true,
-          "durationMs": 7500.45,
+          "durationMs": 1528.76,
           "metrics": {
             "afterEnReload": {
               "locale": "en",
@@ -55,7 +57,7 @@
           "flowId": "FLOW-3-ZERO-HORIZONTAL-OVERFLOW",
           "name": "Zero Horizontal Overflow (1440×900 & 1280×720 × ZH/EN)",
           "passed": true,
-          "durationMs": 456.09,
+          "durationMs": 324.03,
           "metrics": {
             "checks": [
               {
@@ -95,12 +97,20 @@
         },
         "flow4_drawersAndInspectorTabs": {
           "flowId": "FLOW-4-DRAWERS-AND-INSPECTOR-TABS",
-          "name": "Left/Right Drawer Collapse & Right Inspector Tabs (HUD/Inspector/AI/Code)",
+          "name": "Left/Right Drawer Persistence + Right Inspector Tabs (Zero Clipping)",
           "passed": true,
-          "durationMs": 596.94,
+          "durationMs": 995.58,
           "metrics": {
-            "leftDrawerToggled": true,
-            "rightDrawerToggled": true,
+            "persistedCollapsed": {
+              "leftOpen": "false",
+              "rightCollapsed": "true",
+              "storedLeft": "false",
+              "storedRight": "false"
+            },
+            "tabTruncationChecks": {
+              "zh": true,
+              "en": true
+            },
             "visitedTabs": {
               "inspector": true,
               "ai": true,
@@ -113,12 +123,13 @@
           "flowId": "FLOW-5-EXPORT-PREFLIGHT-MODAL-RPC-HB17",
           "name": "Export Pre-Flight Modal Live RPC + HB17 Block/Fix Flow",
           "passed": true,
-          "durationMs": 305.76,
+          "durationMs": 178.8,
           "metrics": {
             "initialReady": {
               "modalOpen": true,
+              "modalBackdropFilter": "blur(20px)",
               "readyBanner": true,
-              "renderStatusText": "READY (vac_render_1797927340714_0001)"
+              "renderStatusText": "READY (vac_render_1797928428556_0001)"
             },
             "blockedState": {
               "blockedBanner": true,
@@ -132,12 +143,12 @@
           "flowId": "FLOW-6-BILINGUAL-SCREENSHOTS",
           "name": "Capture Real 1440×900 Screenshots in ZH and EN",
           "passed": true,
-          "durationMs": 1531.64,
+          "durationMs": 922.61,
           "metrics": {
             "zhPath": "reports/m5/vac_studio_m5_zh.png",
-            "zhBytes": 471284,
+            "zhBytes": 456872,
             "enPath": "reports/m5/vac_studio_m5_en.png",
-            "enBytes": 471484
+            "enBytes": 456544
           }
         }
       },

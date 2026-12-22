@@ -152,7 +152,11 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
     );
 
     // Ensure clean localStorage before Flow 1
-    await harness.evaluate(`window.localStorage.removeItem('vac_studio_lang')`);
+    await harness.evaluate(`
+      window.localStorage.removeItem('vac_studio_lang');
+      window.localStorage.removeItem('vac_studio_left_drawer_open');
+      window.localStorage.removeItem('vac_studio_right_drawer_open');
+    `);
     await harness.send('Page.reload', { ignoreCache: true });
     await harness.waitForCondition(
       `Boolean(window.__VAC_STUDIO_READY__ && window.__VAC_DISCOVERY_DONE__ && document.querySelector('[data-testid="vac-top-command-bar"]'))`,
@@ -161,7 +165,7 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
     );
 
     // ------------------------------------------------------------------------
-    // Flow 1: Default ZH boot + --vac-bg-canvas token loaded
+    // Flow 1: Default ZH boot + --vac-bg-canvas token + valid backdropFilter + localized timeline
     // ------------------------------------------------------------------------
     const f1Start = performance.now();
     let flow1: M5FlowResult;
@@ -170,21 +174,28 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
         shellLocale: string | null;
         docLang: string;
         vacBgCanvas: string;
+        topBarBackdropFilter: string;
         exportBtnText: string;
         splitDiffText: string;
+        timelineGutterText: string;
         zhPressed: string | null;
       }>(`(() => {
         const shell = document.querySelector('[data-testid="vac-studio-shell"]');
         const rootStyle = getComputedStyle(document.documentElement);
+        const topBar = document.querySelector('[data-testid="vac-top-command-bar"]');
+        const topBarStyle = topBar ? getComputedStyle(topBar) : null;
         const exportBtn = document.querySelector('[data-testid="vac-render-btn"]');
         const splitBtn = document.querySelector('[data-testid="vac-split-diff-toggle"]');
+        const gutter = document.querySelector('[data-testid="vac-timeline-gutter"]');
         const zhBtn = document.querySelector('[data-testid="lang-btn-zh"]');
         return {
           shellLocale: shell?.getAttribute('data-locale') ?? null,
           docLang: document.documentElement.lang,
           vacBgCanvas: rootStyle.getPropertyValue('--vac-bg-canvas').trim().toUpperCase(),
+          topBarBackdropFilter: topBarStyle?.backdropFilter ?? topBarStyle?.webkitBackdropFilter ?? 'none',
           exportBtnText: exportBtn?.textContent?.trim() ?? '',
           splitDiffText: splitBtn?.textContent?.trim() ?? '',
+          timelineGutterText: gutter?.textContent?.trim() ?? '',
           zhPressed: zhBtn?.getAttribute('aria-pressed') ?? null
         };
       })()`);
@@ -193,8 +204,11 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
         state.shellLocale === 'zh' &&
         state.docLang === 'zh-CN' &&
         state.vacBgCanvas === '#0D0E11' &&
+        state.topBarBackdropFilter.includes('blur(20px)') &&
         state.exportBtnText.includes('导出视频') &&
         state.splitDiffText.includes('对比视图') &&
+        state.timelineGutterText.includes('分镜场景') &&
+        state.timelineGutterText.includes('实时遥测') &&
         state.zhPressed === 'true';
 
       flow1 = {
@@ -369,27 +383,48 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
     console.log(`[M5-E2E] Flow 3 (Zero Horizontal Overflow): ${flow3.passed ? 'PASSED' : 'FAILED'} (${flow3.durationMs}ms)`);
 
     // ------------------------------------------------------------------------
-    // Flow 4: Left & Right Drawer Collapse/Expand + Right Inspector Tabs
+    // Flow 4: Left & Right Drawer Collapse/Persistence + Right Inspector Tabs (zero clipping)
     // ------------------------------------------------------------------------
     const f4Start = performance.now();
     let flow4: M5FlowResult;
     try {
+      // Collapse both drawers and verify persistence across reload
       await harness.evaluate(`document.querySelector('[data-testid="left-drawer-toggle"]')?.click()`);
       await harness.waitForCondition(
         `document.querySelector('[data-testid="left-activity-drawer"]')?.getAttribute('data-drawer-open') === 'false'`,
         3000,
         30
       );
-      await harness.evaluate(`document.querySelector('[data-testid="left-drawer-toggle"]')?.click()`);
+      await harness.evaluate(`document.querySelector('[data-testid="right-drawer-toggle"]')?.click()`);
       await harness.waitForCondition(
-        `document.querySelector('[data-testid="left-activity-drawer"]')?.getAttribute('data-drawer-open') === 'true'`,
+        `document.querySelector('[data-testid="right-inspector-drawer"]')?.getAttribute('data-collapsed') === 'true'`,
         3000,
         30
       );
 
-      await harness.evaluate(`document.querySelector('[data-testid="right-drawer-toggle"]')?.click()`);
+      await harness.send('Page.reload', { ignoreCache: false });
       await harness.waitForCondition(
-        `document.querySelector('[data-testid="right-inspector-drawer"]')?.getAttribute('data-collapsed') === 'true'`,
+        `Boolean(window.__VAC_STUDIO_READY__ && window.__VAC_DISCOVERY_DONE__ && document.querySelector('[data-testid="left-activity-drawer"]'))`,
+        15000,
+        50
+      );
+
+      const persistedCollapsed = await harness.evaluate<{
+        leftOpen: string | null;
+        rightCollapsed: string | null;
+        storedLeft: string | null;
+        storedRight: string | null;
+      }>(`(() => ({
+        leftOpen: document.querySelector('[data-testid="left-activity-drawer"]')?.getAttribute('data-drawer-open') ?? null,
+        rightCollapsed: document.querySelector('[data-testid="right-inspector-drawer"]')?.getAttribute('data-collapsed') ?? null,
+        storedLeft: window.localStorage.getItem('vac_studio_left_drawer_open'),
+        storedRight: window.localStorage.getItem('vac_studio_right_drawer_open')
+      }))()`);
+
+      // Expand both drawers back open
+      await harness.evaluate(`document.querySelector('[data-testid="left-drawer-toggle"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="left-activity-drawer"]')?.getAttribute('data-drawer-open') === 'true'`,
         3000,
         30
       );
@@ -400,11 +435,37 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
         30
       );
 
+      // Verify zero tab label clipping in BOTH zh and en
+      const tabTruncationChecks: Record<string, boolean> = {};
+      for (const loc of ['zh', 'en'] as const) {
+        await harness.evaluate(`document.querySelector('[data-testid="lang-btn-${loc}"]')?.click()`);
+        await harness.waitForCondition(
+          `document.querySelector('[data-testid="vac-studio-shell"]')?.getAttribute('data-locale') === '${loc}'`,
+          5000,
+          30
+        );
+        const noClip = await harness.evaluate<boolean>(`(() => {
+          const tabs = ['hud', 'inspector', 'ai', 'code'];
+          return tabs.every((id) => {
+            const btn = document.querySelector('[data-testid="inspector-tab-' + id + '"]');
+            const span = btn?.querySelector('span');
+            return Boolean(btn && span && span.scrollWidth <= span.clientWidth + 1 && btn.scrollWidth <= btn.clientWidth + 1);
+          });
+        })()`);
+        tabTruncationChecks[loc] = noClip;
+      }
+      await harness.evaluate(`document.querySelector('[data-testid="lang-btn-zh"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-studio-shell"]')?.getAttribute('data-locale') === 'zh'`,
+        5000,
+        30
+      );
+
       const visitedTabs: Record<string, boolean> = {};
       for (const tabId of ['inspector', 'ai', 'code', 'hud'] as const) {
         await harness.evaluate(`document.querySelector('[data-testid="inspector-tab-${tabId}"]')?.click()`);
         await harness.waitForCondition(
-          `document.querySelector('[data-testid="inspector-tab-${tabId}"]')?.getAttribute('aria-selected') === 'true' || document.querySelector('[data-testid="inspector-tab-${tabId}"]')?.getAttribute('data-active') === 'true' || Boolean(document.querySelector('[data-testid="right-inspector-drawer"]'))`,
+          `document.querySelector('[data-testid="inspector-tab-${tabId}"]')?.getAttribute('data-active') === 'true'`,
           3000,
           30
         );
@@ -419,13 +480,19 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
         visitedTabs[tabId] = tabCheck;
       }
 
-      const f4Pass = Object.values(visitedTabs).every(Boolean);
+      const f4Pass =
+        persistedCollapsed.leftOpen === 'false' &&
+        persistedCollapsed.rightCollapsed === 'true' &&
+        persistedCollapsed.storedLeft === 'false' &&
+        persistedCollapsed.storedRight === 'false' &&
+        Object.values(tabTruncationChecks).every(Boolean) &&
+        Object.values(visitedTabs).every(Boolean);
       flow4 = {
         flowId: 'FLOW-4-DRAWERS-AND-INSPECTOR-TABS',
-        name: 'Left/Right Drawer Collapse & Right Inspector Tabs (HUD/Inspector/AI/Code)',
+        name: 'Left/Right Drawer Persistence + Right Inspector Tabs (Zero Clipping)',
         passed: f4Pass,
         durationMs: +(performance.now() - f4Start).toFixed(2),
-        metrics: { leftDrawerToggled: true, rightDrawerToggled: true, visitedTabs }
+        metrics: { persistedCollapsed, tabTruncationChecks, visitedTabs }
       };
     } catch (err: any) {
       flow4 = {
@@ -454,13 +521,19 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
 
       const initialReady = await harness.evaluate<{
         modalOpen: boolean;
+        modalBackdropFilter: string;
         readyBanner: boolean;
         renderStatusText: string;
-      }>(`(() => ({
-        modalOpen: Boolean(document.querySelector('[data-testid="export-preflight-modal"]')),
-        readyBanner: Boolean(document.querySelector('[data-testid="preflight-ready-banner"]')),
-        renderStatusText: document.querySelector('[data-testid="vac-render-status"]')?.textContent?.trim() ?? ''
-      }))()`);
+      }>(`(() => {
+        const modal = document.querySelector('[data-testid="export-preflight-modal"]');
+        const mStyle = modal ? getComputedStyle(modal) : null;
+        return {
+          modalOpen: Boolean(modal),
+          modalBackdropFilter: mStyle?.backdropFilter ?? mStyle?.webkitBackdropFilter ?? 'none',
+          readyBanner: Boolean(document.querySelector('[data-testid="preflight-ready-banner"]')),
+          renderStatusText: document.querySelector('[data-testid="vac-render-status"]')?.textContent?.trim() ?? ''
+        };
+      })()`);
 
       // Inject HB17 overshoot while modal is open -> verify BLOCKED banner + fix button
       await harness.evaluate(`window.__VAC_TELEMETRY__.injectTestScenario('hb17-overshoot')`);
@@ -498,6 +571,7 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
 
       const f5Pass =
         initialReady.modalOpen &&
+        initialReady.modalBackdropFilter.includes('blur(20px)') &&
         initialReady.readyBanner &&
         initialReady.renderStatusText.startsWith('READY') &&
         blockedState.blockedBanner &&

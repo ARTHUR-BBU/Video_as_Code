@@ -445,7 +445,7 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
         backgroundColor: 'var(--vac-bg-surface, #14161B)',
         borderColor: 'var(--vac-border-hairline, rgba(255, 255, 255, 0.08))',
       }}
-      className={`w-[320px] border-l flex flex-col shrink-0 min-h-0 ${className}`.trim()}
+      className={`w-[340px] border-l flex flex-col shrink-0 min-h-0 ${className}`.trim()}
     >
       {/* Segmented Top Tab Bar */}
       <div
@@ -457,7 +457,7 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
             backgroundColor: 'var(--vac-bg-elevated, #1C1F26)',
             borderColor: 'var(--vac-border-hairline, rgba(255, 255, 255, 0.08))',
           }}
-          className="flex-1 grid grid-cols-4 gap-0.5 p-0.5 rounded-lg border"
+          className="flex-1 flex items-center gap-0.5 p-0.5 rounded-lg border"
         >
           {tabItems.map(({ id, label, testId, Icon }) => {
             const isActive = activeTab === id;
@@ -477,7 +477,7 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
                       }
                     : undefined
                 }
-                className={`relative flex items-center justify-center gap-1 py-1.5 px-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`relative flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                   isActive ? 'shadow-sm' : 'text-white/55 hover:text-white/85'
                 }`}
               >
@@ -489,7 +489,7 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
                       : undefined
                   }
                 />
-                <span className="truncate">{label}</span>
+                <span className="whitespace-nowrap">{label}</span>
                 {showDot && (
                   <span
                     className="w-1.5 h-1.5 rounded-full shrink-0"

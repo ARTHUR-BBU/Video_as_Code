@@ -17,6 +17,7 @@ interface ClockRulerTrackProps {
   bpm?: number;
   zoom?: number; // 50% - 300%
   width?: number;
+  hideInlineLabel?: boolean;
 }
 
 export const ClockRulerTrack: React.FC<ClockRulerTrackProps> = React.memo(({
@@ -24,7 +25,8 @@ export const ClockRulerTrack: React.FC<ClockRulerTrackProps> = React.memo(({
   fps = 60,
   bpm = 120,
   zoom = 100,
-  width: propWidth
+  width: propWidth,
+  hideInlineLabel = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -118,9 +120,11 @@ export const ClockRulerTrack: React.FC<ClockRulerTrackProps> = React.memo(({
       className="relative h-7 bg-[#0d0f15] border-b border-[#232733] select-none overflow-hidden font-mono text-[9px] text-slate-400"
     >
       {/* Track Label Tag */}
-      <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#161922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#262c3d]">
-        Track 1: Clock &amp; BPM ({bpm} BPM)
-      </div>
+      {!hideInlineLabel && (
+        <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#161922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#262c3d]">
+          Track 1: Clock &amp; BPM ({bpm} BPM)
+        </div>
+      )}
 
       {/* GPU 2D Canvas Ruler */}
       <canvas

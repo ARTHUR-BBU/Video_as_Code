@@ -8,7 +8,7 @@ import {
   Lock,
   RefreshCw,
   AlertTriangle,
-} from 'lucide-react';
+} from '../icons';
 
 export type VacEngineId = 'remotion' | 'hyperframes' | 'motion2code';
 export type VacLocale = 'en' | 'zh';
@@ -127,8 +127,8 @@ export const TopCommandBar: React.FC<TopCommandBarProps> = ({
       className="h-12 min-h-[48px] shrink-0 w-full flex items-center justify-between gap-2 px-3 select-none whitespace-nowrap overflow-hidden z-30"
       style={{
         background: 'var(--vac-glass-bg, rgba(20, 22, 27, 0.78))',
-        backdropFilter: 'var(--vac-glass-blur, blur(20px))',
-        WebkitBackdropFilter: 'var(--vac-glass-blur, blur(20px))',
+        backdropFilter: 'blur(var(--vac-glass-blur, 20px))',
+        WebkitBackdropFilter: 'blur(var(--vac-glass-blur, 20px))',
         borderBottom: '1px solid var(--vac-hairline, rgba(255, 255, 255, 0.08))',
         color: 'var(--vac-text-primary, #F5F5F7)',
       }}

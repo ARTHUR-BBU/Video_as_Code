@@ -33,6 +33,7 @@ export interface ScenesTrackProps {
   onSelectScene?: (sceneId: string) => void;
   onMutateSceneDuration?: (sceneId: string, newDurationFrames: number) => void;
   onBlockedOpaqueEdit?: (sceneId: string, reason: string) => void;
+  hideInlineLabel?: boolean;
 }
 
 interface ActiveDragState {
@@ -69,7 +70,8 @@ export const ScenesTrack: React.FC<ScenesTrackProps> = React.memo(({
   selectedSceneId,
   onSelectScene,
   onMutateSceneDuration,
-  onBlockedOpaqueEdit
+  onBlockedOpaqueEdit,
+  hideInlineLabel = false
 }) => {
   const laneRef = useRef<HTMLDivElement>(null);
   const activeDragRef = useRef<ActiveDragState | null>(null);
@@ -148,12 +150,14 @@ export const ScenesTrack: React.FC<ScenesTrackProps> = React.memo(({
       className="relative h-9 bg-[#0b0c10] border-b border-[#232733] select-none overflow-hidden flex items-center px-1 font-mono text-[10px]"
     >
       {/* Track Label */}
-      <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#181a24] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f] pointer-events-none">
-        Track 2: Scenes
-      </div>
+      {!hideInlineLabel && (
+        <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#181a24] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f] pointer-events-none">
+          Track 2: Scenes
+        </div>
+      )}
 
       {/* Render Scenes */}
-      <div ref={laneRef} className="w-full h-7 relative mt-1">
+      <div ref={laneRef} className={`w-full h-7 relative ${hideInlineLabel ? '' : 'mt-1'}`}>
         {scenes.map((scene, idx) => {
           const opaque = isSceneOpaque(scene);
           const opaqueReason = opaque ? resolveOpaqueReason(scene) : undefined;
