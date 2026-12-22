@@ -700,7 +700,11 @@ export interface StaticDeadHoldWindow {
 export interface HB18Options {
   /** Maximum allowed consecutive static frames before triggering HB18 (PRD §8.6: 30). */
   maxAllowedStaticFrames?: number;
-  /** Mean absolute per-channel diff threshold below which a transition is treated as static (default: 1e-6 = strictly 0). */
+  /**
+   * Mean absolute per-channel diff threshold below which a transition is treated as static.
+   * Default: 0 (strict pixel-exact identity across both RGB and alpha channels: changedPixelCount === 0).
+   * Pass > 0 only when evaluating lossy/noisy decoded video frames.
+   */
   staticDiffThreshold?: number;
 }
 
@@ -855,9 +859,12 @@ export class HB18StaticHoldMonitor {
 
   constructor(options: HB18Options = {}) {
     this.thresholdStaticFrames = options.maxAllowedStaticFrames ?? 30;
-    this.staticDiffThreshold = options.staticDiffThreshold ?? 1e-6;
+    this.staticDiffThreshold = options.staticDiffThreshold ?? 0;
     if (!Number.isInteger(this.thresholdStaticFrames) || this.thresholdStaticFrames < 2) {
       throw new Error(`[HB18] Invalid maxAllowedStaticFrames: ${this.thresholdStaticFrames}`);
+    }
+    if (!Number.isFinite(this.staticDiffThreshold) || this.staticDiffThreshold < 0) {
+      throw new Error(`[HB18] Invalid staticDiffThreshold: ${this.staticDiffThreshold}`);
     }
   }
 
@@ -917,7 +924,10 @@ export class HB18StaticHoldMonitor {
 
     const hashIdentical = currHash === this.prevHash;
     const delta = computeConsecutiveFrameDelta(this.prevRgba, rgba, width, height);
-    const isStaticTransition = delta.meanAbsDiff <= this.staticDiffThreshold;
+    const isStaticTransition =
+      this.staticDiffThreshold === 0
+        ? delta.changedPixelCount === 0
+        : delta.meanAbsDiff <= this.staticDiffThreshold;
 
     this.sumTransitionDiff += delta.meanAbsDiff;
     this.transitionCount++;

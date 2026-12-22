@@ -6,13 +6,13 @@
     "TC-HUD-03"
   ],
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.0 §8.6)",
-  "evaluatedAt": "2026-12-22T03:17:51.456Z",
+  "evaluatedAt": "2026-12-22T03:23:56.264Z",
   "results": {
     "tcHud01_HB17": {
       "verdict": "PASSED",
       "canonicalPeakOvershootPx": 50.7633,
       "analyticalExpectedOvershootPx": 51.0716,
-      "evaluationTimeMs": 0.0782,
+      "evaluationTimeMs": 0.0997,
       "cases": [
         {
           "name": "HB17_positive_canonical_damping4_stiffness200",
@@ -25,7 +25,7 @@
             "analyticalExpectedOvershootPx": 51.0716,
             "overshootAnalyticalErr": 0.3083,
             "velocityReversalCount": 8,
-            "evaluationTimeMs": 0.0782,
+            "evaluationTimeMs": 0.0997,
             "recommendedFix": {
               "damping": 20,
               "mass": 1,
@@ -71,7 +71,7 @@
       "isolatedIconRawPixelRatio": 0.004823,
       "sparse42OccupancyPercent": 42,
       "balanced78OccupancyPercent": 78,
-      "frame1080pEvalTimeMs": 33.1901,
+      "frame1080pEvalTimeMs": 46.5262,
       "cases": [
         {
           "name": "HB12_positive_isolated_100x100_icon_frames_180_240",
@@ -85,7 +85,7 @@
             "windowEndFrame": 240,
             "warningBandColor": "YELLOW",
             "message": "HB12 违规：画面充实度过低（4%），违反 Bento 栅格平衡准则",
-            "frameEvalTimeMs": 33.1901
+            "frameEvalTimeMs": 46.5262
           }
         },
         {
@@ -160,7 +160,7 @@
               }
             ],
             "remediationGuidance": "检测到 60 帧死滞驻留，必须施加 0.3~1.0 px/frame 鲜活漂移或摄像机景深缓慢推进",
-            "evaluationTimeMs": 2588.4674
+            "evaluationTimeMs": 3228.4492
           }
         },
         {
@@ -200,6 +200,26 @@
             "maxConsecutiveStaticFrames": 2,
             "meanFrameDelta": 0.018006
           }
+        },
+        {
+          "name": "HB18_adversarial_1080p_1px_subtle_rgb_delta_not_static",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exitCode": 0,
+            "maxConsecutiveStaticFrames": 10,
+            "toggleFrame10ChangedPixelCount": 1
+          }
+        },
+        {
+          "name": "HB18_adversarial_1080p_1px_alpha_only_delta_not_static",
+          "passed": true,
+          "details": {
+            "violated": false,
+            "exitCode": 0,
+            "maxConsecutiveStaticFrames": 10,
+            "toggleFrame10ChangedPixelCount": 1
+          }
         }
       ]
     },
@@ -227,7 +247,7 @@
       ]
     }
   },
-  "totalSubCases": 15,
-  "passedSubCases": 15,
+  "totalSubCases": 17,
+  "passedSubCases": 17,
   "verdict": "PASSED"
 }

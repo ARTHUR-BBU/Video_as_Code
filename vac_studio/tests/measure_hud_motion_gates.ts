@@ -715,6 +715,64 @@ function runTcHud03(): HudMotionGatesSummary['results']['tcHud03_HB18'] {
     }
   });
 
+  // 5. Adversarial 1080p 1-pixel subtle RGB delta (dr=1 every 10 frames -> meanAbsDiff=1.6e-7 > 0) -> MUST PASS
+  const subtleRgbMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
+  const subtleRgbScratch = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
+  let subtleRgbToggleChangedPixels = 0;
+  for (let f = 0; f < 35; f++) {
+    subtleRgbScratch[0] = Math.floor(f / 10) % 2 === 0 ? 11 : 12; // ±1 on single R channel
+    const m = subtleRgbMonitor.pushFrame(f, subtleRgbScratch, W, H);
+    if (f === 10 && m) {
+      subtleRgbToggleChangedPixels = m.changedPixelCount;
+    }
+  }
+  const subtleRgbRes = subtleRgbMonitor.getResult();
+  const subtleRgbOk =
+    subtleRgbRes.violated === false &&
+    subtleRgbRes.exitCode === EXIT_CODE_OK &&
+    subtleRgbRes.maxConsecutiveStaticFrames === 10 &&
+    subtleRgbToggleChangedPixels === 1;
+
+  cases.push({
+    name: 'HB18_adversarial_1080p_1px_subtle_rgb_delta_not_static',
+    passed: subtleRgbOk,
+    details: {
+      violated: subtleRgbRes.violated,
+      exitCode: subtleRgbRes.exitCode,
+      maxConsecutiveStaticFrames: subtleRgbRes.maxConsecutiveStaticFrames,
+      toggleFrame10ChangedPixelCount: subtleRgbToggleChangedPixels
+    }
+  });
+
+  // 6. Adversarial 1080p 1-pixel alpha-only delta (da=255<->0 every 10 frames) -> MUST PASS
+  const subtleAlphaMonitor = new HB18StaticHoldMonitor({ maxAllowedStaticFrames: 30 });
+  const subtleAlphaScratch = createSolidRgbaBuffer(W, H, 11, 12, 16, 255);
+  let subtleAlphaToggleChangedPixels = 0;
+  for (let f = 0; f < 35; f++) {
+    subtleAlphaScratch[3] = Math.floor(f / 10) % 2 === 0 ? 255 : 0; // alpha-only toggle on 1 pixel
+    const m = subtleAlphaMonitor.pushFrame(f, subtleAlphaScratch, W, H);
+    if (f === 10 && m) {
+      subtleAlphaToggleChangedPixels = m.changedPixelCount;
+    }
+  }
+  const subtleAlphaRes = subtleAlphaMonitor.getResult();
+  const subtleAlphaOk =
+    subtleAlphaRes.violated === false &&
+    subtleAlphaRes.exitCode === EXIT_CODE_OK &&
+    subtleAlphaRes.maxConsecutiveStaticFrames === 10 &&
+    subtleAlphaToggleChangedPixels === 1;
+
+  cases.push({
+    name: 'HB18_adversarial_1080p_1px_alpha_only_delta_not_static',
+    passed: subtleAlphaOk,
+    details: {
+      violated: subtleAlphaRes.violated,
+      exitCode: subtleAlphaRes.exitCode,
+      maxConsecutiveStaticFrames: subtleAlphaRes.maxConsecutiveStaticFrames,
+      toggleFrame10ChangedPixelCount: subtleAlphaToggleChangedPixels
+    }
+  });
+
   const allPassed = cases.every((c) => c.passed);
   return {
     verdict: allPassed ? 'PASSED' : 'FAILED',
