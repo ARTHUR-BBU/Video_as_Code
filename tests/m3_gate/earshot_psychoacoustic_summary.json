@@ -1,7 +1,7 @@
 {
   "testCaseId": "TC-EARSHOT-01",
   "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.0 §0 & §8.5)",
-  "evaluatedAt": "2026-12-22T03:17:36.659Z",
+  "evaluatedAt": "2026-12-22T03:29:08.856Z",
   "workload": {
     "sampleRate": 48000,
     "fps": 60,
