@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
@@ -227,7 +227,7 @@ export async function runAstMdzPatchBenchmark(): Promise<AstMdzPatchSummary> {
   return summary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runAstMdzPatchBenchmark()
     .then((s) => {
       if (s.verdict !== 'PASSED') process.exit(1);

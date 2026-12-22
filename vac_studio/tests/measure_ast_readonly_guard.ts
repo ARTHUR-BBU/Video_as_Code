@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { Project, SyntaxKind } from 'ts-morph';
 
@@ -225,7 +225,7 @@ export async function runAstReadonlyGuardBenchmark(): Promise<AstReadonlyGuardSu
   return summary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runAstReadonlyGuardBenchmark()
     .then((s) => {
       if (s.verdict !== 'PASSED') process.exit(1);

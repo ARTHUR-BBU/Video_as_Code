@@ -1,0 +1,43 @@
+{
+  "testCaseId": "TC-SYNC-02",
+  "standard": "ISO/IEC/IEEE 29148:2018 (PRD v2.1.2 §2.3 & §8.2 Use Case 4)",
+  "evaluatedAt": "2026-12-11T08:21:48.573Z",
+  "readbackChannel": "CDP_WEBCODECS_MOUSE_DRAG_AND_FFMPEG_NATIVE_ROI_IDENTITY",
+  "targetFrame": 450,
+  "expectedTimeS": 7.5,
+  "expectedTimecode": "00:00:07:30",
+  "scrubSequence": [
+    120,
+    899,
+    0,
+    450,
+    0,
+    450
+  ],
+  "metrics": {
+    "decoderBackend": "WebCodecs",
+    "mouseDragAnchorFrame": 450,
+    "remotionViewportFrame": 450,
+    "clockDeltaMs": 0,
+    "audioClockDeltaMs": 0,
+    "videoPtsDeltaMs": 0,
+    "expectedTimecode": "00:00:07:30",
+    "canvasPixelSha256": "8b7176b9517e1c39025e754218aa08e3f9b25dfc9511f84322834800d245f923",
+    "deterministicRepeatShaMatch": true,
+    "zeroResidualVerified": true,
+    "ffmpegGroundTruthMeanAbsDiff": 8.711,
+    "roiMad450": 3.74,
+    "roiMad449": 7.786,
+    "roiMad451": 7.188,
+    "adjacentFrame449Rejected": true,
+    "adjacentFrame451Rejected": true,
+    "solidColorRejected": true,
+    "crossAssetFfmpegMaxMeanAbsDiff": 10.623,
+    "randomSampleCount": 100,
+    "crossAssetCount": 3,
+    "maxFrameDelta": 0,
+    "maxPtsDeltaMs": 0,
+    "staleResidualViolations": 0
+  },
+  "verdict": "PASSED"
+}

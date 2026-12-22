@@ -43,13 +43,12 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
   const playbackStartTimeRef = useRef<number>(0);
   const lastRecordedFrameRef = useRef<number>(-1);
 
-  // Synchronize play/pause
+  // Synchronize play/pause telemetry without competing player.play() (WebAudioMasterClock drives seekTo)
   useEffect(() => {
     if (!playerRef.current) return;
     if (isPlaying) {
       playbackStartTimeRef.current = performance.now();
       lastTimeRef.current = performance.now();
-      playerRef.current.play();
     } else {
       playerRef.current.pause();
     }
@@ -74,17 +73,13 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
         droppedCountRef.current += 1;
       }
 
-      if (onFrameUpdate && frameCountRef.current % 30 === 0) {
-        onFrameUpdate(activeFrame);
-      }
-
       const instantFps = delta > 0 ? Math.min(60.0, +(1000 / delta).toFixed(1)) : 60.0;
       const stats = {
         fps: instantFps,
         droppedFrames: droppedCountRef.current,
         totalFrames: frameCountRef.current
       };
-      if (frameCountRef.current % 30 === 0) {
+      if (frameCountRef.current % 120 === 0) {
         setTelemetry(stats);
         if (onTelemetryUpdate) {
           onTelemetryUpdate(stats);
@@ -206,6 +201,7 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
     <div
       data-testid="vac-canvas-ready"
       className="relative w-full h-full flex items-center justify-center bg-black overflow-hidden select-none"
+      style={{ contain: 'layout paint style' }}
     >
       <div className="relative aspect-video w-full h-full max-w-full max-h-full flex items-center justify-center">
         <Player
@@ -226,8 +222,8 @@ export const RemotionHost: React.FC<RemotionHostProps> = React.memo(({
       </div>
 
       {/* Realtime Engine Telemetry Pill */}
-      <div className="absolute top-3 left-3 bg-[#12141a]/80 backdrop-blur-md border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
-        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+      <div className="absolute top-3 left-3 bg-[#12141a]/95 border border-[#232733] px-2.5 py-1 rounded text-[11px] font-mono flex items-center space-x-2 text-slate-300 pointer-events-none z-10">
+        <span className="w-2 h-2 rounded-full bg-emerald-400" />
         <span className="text-white font-semibold">Remotion Engine:</span>
         <span className="text-emerald-400 font-bold">{telemetry.fps.toFixed(1)} FPS</span>
         <span className="text-slate-500">|</span>

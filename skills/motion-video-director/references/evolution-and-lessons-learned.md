@@ -40,6 +40,7 @@
 | **B2. 考官漏洞比考生作弊更危险** | 自检模式无条件 `exit(0)`；C1 哈希过滤把两行 `durationInFrames` 全排除了，导致改错场景也能通过 | 自检退出码强绑定 `skeletonArmed`；哈希排除严格锁定目标行（`Scene01`），非目标同类名行（`Scene02`）必须纳入哈希保护并加多重断言。 |
 | **B3. 本地 commit/tag 忘了 push 或未提 PR 导致外审受阻** | 本地打完 tag 即宣告交付，或直接推 `main` 无 PR/Diff 视图，导致外部审计官无法访问本地项目或精准审阅增量改动 | 交付的唯一定义是远端可拉取：**`git push` + `git ls-remote` 鉴真通过**；从 M3 起所有审计交付**必须先拉特性分支（如 `feat/m3-gate`）推送远端并提交 GitHub PR**，经外部审计签字放行后再合入 `main`；对外报告零本机盘符，一律附**PR/Compare 链接 + 不可变 Commit SHA**。 |
 | **B4. 守护进程静默兜底 & 缺少防回归** | API 写了 `Number(x) || 285`（传 0 会静默改成 285）；动 `server/` 未附历史门禁回归 | 非法参数一律显式返回 JSON-RPC `-32602` 拒绝；凡修改 `server/` 或时钟底层，交付必须附 M0/M1/M1.2 回归跑批记录。 |
+| **B5. Windows 专属 ESM 入口守卫导致 Linux CI 空转绿灯** | 使用 `import.meta.url === \`file:///\${process.argv[1].replace(/\\\\/g, '/')}\`` 校验脚本直调，在 Linux/Ubuntu 下遇到相对路径或前导 `/`（变成 `file:////...`）时条件永假，测试套件一帧不跑即静默 `exit 0` | 所有测试脚本与门禁入口强制统一采用 `process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href`；提交前必须用相对路径 `npx tsx tests/...` 实测验证真实执行输出而非静默绿灯。 |
 
 ### 类别 C：音画质检与物理动力学（源自 `@flxrnc` Playbook & 真机实测）
 

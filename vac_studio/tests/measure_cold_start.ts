@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawn, ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { launchStudio, StudioInstance } from '../server/studio_launcher.js';
@@ -270,7 +271,7 @@ export async function runColdStartBenchmark(): Promise<ColdStartReport> {
   return report;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runColdStartBenchmark()
     .then((rep) => {
       console.log(`\nCOLD START VERDICT: ${rep.metrics.passed ? 'PASSED' : 'FAILED'} (${rep.metrics.coldStartMs}ms <= 2000ms)`);

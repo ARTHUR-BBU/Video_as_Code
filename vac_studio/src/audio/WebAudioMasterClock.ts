@@ -26,6 +26,7 @@ export class WebAudioMasterClock {
   private state: ClockState = 'STOPPED';
   private startAudioTime = 0;
   private pauseTimeS = 0;
+  private playWallStartMs = 0;
   private fps = 60;
   private totalFrames = 900;
   private listeners: Set<FrameListener> = new Set();
@@ -33,6 +34,7 @@ export class WebAudioMasterClock {
   private lastEmittedFrame = -1;
   private silentGainNode: GainNode | null = null;
   private silentOscillator: OscillatorNode | null = null;
+  private needsVsyncAlign = false;
 
   constructor(fps = 60, totalFrames = 900) {
     this.fps = fps;
@@ -43,7 +45,14 @@ export class WebAudioMasterClock {
    * Initializes AudioContext with cross-browser fallback and silent oscillator keep-alive.
    */
   public async init(): Promise<void> {
-    if (this.ctx) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        try {
+          await this.ctx.resume();
+        } catch {}
+      }
+      return;
+    }
 
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioContextClass) {
@@ -74,24 +83,98 @@ export class WebAudioMasterClock {
     }
   }
 
+  public getState(): ClockState {
+    return this.state;
+  }
+
+  public setTotalFrames(totalFrames: number): void {
+    if (Number.isFinite(totalFrames) && totalFrames > 0) {
+      this.totalFrames = Math.floor(totalFrames);
+    }
+  }
+
+  public setFps(fps: number): void {
+    if (Number.isFinite(fps) && fps > 0) {
+      this.fps = fps;
+    }
+  }
+
+  public getFps(): number {
+    return this.fps;
+  }
+
   public subscribe(listener: FrameListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
+  private getAnchorAudioTime(atPerformanceMs?: number): number {
+    if (!this.ctx) return 0;
+    const refMs = typeof atPerformanceMs === 'number' ? atPerformanceMs : performance.now();
+    if (typeof this.ctx.getOutputTimestamp === 'function') {
+      const ts = this.ctx.getOutputTimestamp();
+      if (
+        typeof ts.contextTime === 'number' &&
+        ts.contextTime > 0 &&
+        typeof ts.performanceTime === 'number' &&
+        ts.performanceTime > 0
+      ) {
+        return ts.contextTime + (refMs - ts.performanceTime) / 1000;
+      }
+    }
+    return this.ctx.currentTime + (refMs - performance.now()) / 1000;
+  }
+
   public getCurrentTime(): number {
     if (this.state === 'PLAYING') {
-      if (this.ctx) {
-        return Math.max(0, this.ctx.currentTime - this.startAudioTime);
+      if (this.ctx && this.ctx.state === 'running') {
+        return Math.max(0, this.getAnchorAudioTime() - this.startAudioTime);
       }
-      return this.pauseTimeS;
+      return Math.max(0, (performance.now() - this.playWallStartMs) / 1000);
     }
     return this.pauseTimeS;
   }
 
+  public getCurrentTimeAt(nowMs: number): number {
+    return this.getAudioTimeAtDisplayMs(nowMs).timeS;
+  }
+
+  public getAudioTimeAtDisplayMs(
+    expectedDisplayTimeMs: number
+  ): { timeS: number; source: 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP' | 'AUDIO_CONTEXT_CURRENT_TIME' | 'WALL_FALLBACK' | 'CLOCK_PAUSED' } {
+    if (this.state !== 'PLAYING') {
+      return { timeS: this.pauseTimeS, source: 'CLOCK_PAUSED' };
+    }
+    if (this.ctx && this.ctx.state === 'running') {
+      if (typeof this.ctx.getOutputTimestamp === 'function') {
+        const ts = this.ctx.getOutputTimestamp();
+        if (
+          typeof ts.contextTime === 'number' &&
+          ts.contextTime > 0 &&
+          typeof ts.performanceTime === 'number' &&
+          ts.performanceTime > 0
+        ) {
+          const extrapolated = ts.contextTime + (expectedDisplayTimeMs - ts.performanceTime) / 1000;
+          return {
+            timeS: Math.max(0, extrapolated - this.startAudioTime),
+            source: 'AUDIO_CONTEXT_OUTPUT_TIMESTAMP'
+          };
+        }
+      }
+      return {
+        timeS: Math.max(0, this.ctx.currentTime - this.startAudioTime),
+        source: 'AUDIO_CONTEXT_CURRENT_TIME'
+      };
+    }
+    return {
+      timeS: Math.max(0, (expectedDisplayTimeMs - this.playWallStartMs) / 1000),
+      source: 'WALL_FALLBACK'
+    };
+  }
+
   public getCurrentFrame(): number {
     const timeS = this.getCurrentTime();
-    return Math.min(this.totalFrames - 1, Math.max(0, Math.floor(timeS * this.fps)));
+    return Math.min(this.totalFrames - 1, Math.max(0, Math.round(timeS * this.fps)));
   }
 
   public async play(): Promise<void> {
@@ -103,9 +186,11 @@ export class WebAudioMasterClock {
     if (this.state === 'PLAYING') return;
 
     if (this.ctx) {
-      this.startAudioTime = this.ctx.currentTime - this.pauseTimeS;
+      this.startAudioTime = this.getAnchorAudioTime() - this.pauseTimeS;
     }
+    this.playWallStartMs = performance.now() - this.pauseTimeS * 1000;
     this.state = 'PLAYING';
+    this.needsVsyncAlign = true;
     this.startTickLoop();
   }
 
@@ -116,17 +201,40 @@ export class WebAudioMasterClock {
     this.stopTickLoop();
   }
 
+  public playSync(alignVsync = true, targetWallMs?: number): void {
+    if (this.state === 'PLAYING') return;
+    if (this.ctx) {
+      this.startAudioTime = this.getAnchorAudioTime(targetWallMs) - this.pauseTimeS;
+    }
+    this.playWallStartMs = (typeof targetWallMs === 'number' ? targetWallMs : performance.now()) - this.pauseTimeS * 1000;
+    this.state = 'PLAYING';
+    this.needsVsyncAlign = alignVsync;
+    this.startTickLoop();
+  }
+
   public seek(frame: number): void {
     const boundedFrame = Math.max(0, Math.min(this.totalFrames - 1, frame));
     const targetTimeS = boundedFrame / this.fps;
-    this.pauseTimeS = targetTimeS;
+    this.seekTimeS(targetTimeS, boundedFrame);
+  }
 
-    if (this.ctx && this.state === 'PLAYING') {
-      this.startAudioTime = this.ctx.currentTime - targetTimeS;
+  public seekTimeS(targetTimeS: number, explicitFrame?: number, nowMs?: number): void {
+    const clampedTimeS = Math.max(0, targetTimeS);
+    const boundedFrame =
+      typeof explicitFrame === 'number'
+        ? explicitFrame
+        : Math.min(this.totalFrames - 1, Math.max(0, Math.round(clampedTimeS * this.fps)));
+    this.pauseTimeS = clampedTimeS;
+
+    if (this.state === 'PLAYING') {
+      if (this.ctx) {
+        this.startAudioTime = this.getAnchorAudioTime() - clampedTimeS;
+      }
+      this.playWallStartMs = (nowMs ?? performance.now()) - clampedTimeS * 1000;
     }
 
     this.lastEmittedFrame = boundedFrame;
-    this.emit(boundedFrame, targetTimeS);
+    this.emit(boundedFrame, clampedTimeS);
   }
 
   public getTelemetry(): ClockTelemetry {
@@ -154,6 +262,11 @@ export class WebAudioMasterClock {
   private startTickLoop(): void {
     const loop = () => {
       if (this.state !== 'PLAYING') return;
+
+      if (this.needsVsyncAlign) {
+        this.needsVsyncAlign = false;
+        this.playWallStartMs = performance.now() - this.pauseTimeS * 1000;
+      }
 
       const currentFrame = this.getCurrentFrame();
       const currentTimeS = this.getCurrentTime();

@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Project, SyntaxKind, Node } from 'ts-morph';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -226,7 +226,7 @@ export async function runAstUzFidelityBenchmark(): Promise<AstUzFidelitySummary>
   return summary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runAstUzFidelityBenchmark()
     .then((s) => {
       if (s.verdict !== 'PASSED') process.exit(1);

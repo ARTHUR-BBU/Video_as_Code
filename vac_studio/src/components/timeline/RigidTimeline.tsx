@@ -145,7 +145,7 @@ export const RigidTimeline: React.FC<RigidTimelineProps> = ({
 
           {/* Web Audio Clock Status */}
           <div className="flex items-center space-x-1.5 px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/50 text-emerald-300 text-[10px] font-mono">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span>Web Audio Clock (Dual-Tier Validated)</span>
           </div>
         </div>

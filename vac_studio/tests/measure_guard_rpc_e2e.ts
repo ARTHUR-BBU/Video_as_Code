@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { VacStudioDaemon } from '../server/index.js';
 
@@ -39,6 +39,22 @@ export interface GuardRpcE2ESummary {
 
 function sha256File(p: string): string {
   return crypto.createHash('sha256').update(fs.readFileSync(p, 'utf-8')).digest('hex');
+}
+
+function rpcRawCall(ws: WebSocket, rawPayload: string): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('RPC timeout for raw payload')), 5000);
+    const onMessage = (raw: WebSocket.RawData) => {
+      try {
+        const parsed = JSON.parse(raw.toString());
+        clearTimeout(timer);
+        ws.off('message', onMessage);
+        resolve(parsed);
+      } catch {}
+    };
+    ws.on('message', onMessage);
+    ws.send(rawPayload);
+  });
 }
 
 function rpcCall(ws: WebSocket, id: number, method: string, params: Record<string, any>): Promise<any> {
@@ -106,9 +122,17 @@ export async function runGuardRpcE2EBenchmark(): Promise<GuardRpcE2ESummary> {
     const r1UnknownTpl = await rpcCall(ws, 105, 'templates.dryRun', {
       templateId: 'nonexistent-template-id-999'
     });
+    const r1Neg = await rpcCall(ws, 106, 'timeline.mutateSceneDuration', {
+      targetFile: stagingPath,
+      sceneId: 'Scene01',
+      newDurationInFrames: -5
+    });
+    const r1Null = await rpcRawCall(ws, 'null');
     invalidParamRejectedWith32602 =
       r1?.error?.code === -32602 &&
       r1Bool?.error?.code === -32602 &&
+      r1Neg?.error?.code === -32602 &&
+      r1Null?.error?.code === -32600 &&
       typeof r1UnknownTpl?.error?.code === 'number';
     invalidParamDiskShaUnchanged = sha256File(stagingPath) === initialSha;
 
@@ -220,7 +244,7 @@ export async function runGuardRpcE2EBenchmark(): Promise<GuardRpcE2ESummary> {
   return summary;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runGuardRpcE2EBenchmark()
     .then((s) => {
       if (s.verdict !== 'PASSED') process.exit(1);
