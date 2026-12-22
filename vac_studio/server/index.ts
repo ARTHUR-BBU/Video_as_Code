@@ -9,12 +9,24 @@ import { loadCatalogIndex, searchCatalog, loadCatalogAndDryRun } from './templat
 import { parseMp4VideoIndex, Mp4VideoIndex } from './media/mp4Demuxer.js';
 import { createRenderPipelineHandlers, isRenderPipelineMethod } from './render_pipeline.js';
 import { createProjectFileWatcher, ProjectFileWatcher, ProjectFileChangeEvent } from './watcher.js';
+import {
+  WorkspaceManager,
+  createWorkspaceHandlers,
+  isWorkspaceMethod,
+  type WorkspaceRpcHandlers
+} from './workspace_manager.js';
+import {
+  createAiDirectorHandlers,
+  isAiDirectorMethod,
+  type AiDirectorRpcHandlers
+} from './ai_director.js';
 
 export interface VacDaemonConfig {
   startPort?: number;
   endPort?: number;
   host?: string;
   watchProjectPath?: string;
+  workspaceRoot?: string;
 }
 
 export class VacStudioDaemon {
@@ -26,13 +38,32 @@ export class VacStudioDaemon {
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private mp4IndexCache = new Map<string, Mp4VideoIndex>();
   private renderHandlers = createRenderPipelineHandlers();
+  private workspaceManager: WorkspaceManager | null = null;
+  private workspaceHandlers: WorkspaceRpcHandlers | null = null;
+  private aiDirectorHandlers: AiDirectorRpcHandlers = createAiDirectorHandlers();
   private fileWatcher: ProjectFileWatcher | null = null;
   private watchedProjectPath: string | null = null;
+
+  private getWorkspaceHandlers(): WorkspaceRpcHandlers {
+    if (!this.workspaceHandlers) {
+      this.workspaceManager = new WorkspaceManager({
+        workspaceRoot: process.env.VAC_WORKSPACE_ROOT || undefined
+      });
+      this.workspaceHandlers = createWorkspaceHandlers(this.workspaceManager);
+    }
+    return this.workspaceHandlers;
+  }
 
   async start(config: VacDaemonConfig = {}) {
     const startPort = config.startPort ?? 9720;
     const endPort = config.endPort ?? 9740;
     const host = config.host ?? '127.0.0.1';
+
+    // Initialize M6 WorkspaceManager with explicit config or VAC_WORKSPACE_ROOT override
+    this.workspaceManager = new WorkspaceManager({
+      workspaceRoot: config.workspaceRoot ?? (process.env.VAC_WORKSPACE_ROOT || undefined)
+    });
+    this.workspaceHandlers = createWorkspaceHandlers(this.workspaceManager);
 
     // 1. Probe & Bind Port with Collision Detection (PRD §4.1)
     const probeResult = await probeAndBindPort(startPort, endPort, host, (req, res) => {
@@ -447,7 +478,16 @@ export class VacStudioDaemon {
               status: 'ESTABLISHED',
               clientId,
               serverVersion: '1.0.0',
-              capabilities: ['ast-sync', 'diff-view', 'telemetry-hud', 'earshot-mix', 'render-preflight', 'file-watcher']
+              capabilities: [
+                'ast-sync',
+                'diff-view',
+                'telemetry-hud',
+                'earshot-mix',
+                'render-preflight',
+                'file-watcher',
+                'workspace-manager',
+                'ai-director'
+              ]
             },
             id
           })
@@ -672,6 +712,66 @@ export class VacStudioDaemon {
               id
             })
           );
+        }
+        break;
+      }
+
+      case 'project.list':
+      case 'project.open':
+      case 'project.create':
+      case 'project.readSource':
+      case 'project.writeSource':
+      case 'project.mutateSceneDuration': {
+        if (isWorkspaceMethod(method)) {
+          const handlers = this.getWorkspaceHandlers();
+          Promise.resolve()
+            .then(() => (handlers[method] as (p: any) => any)(params ?? {}))
+            .then((result: any) => {
+              if (
+                method === 'project.open' &&
+                result?.ok === true &&
+                result?.project?.rootDir &&
+                result?.project?.entryFile
+              ) {
+                try {
+                  const entryAbsPath = path.resolve(result.project.rootDir, result.project.entryFile);
+                  this.startProjectWatcher(entryAbsPath);
+                } catch (watchErr: any) {
+                  console.warn(`[VAC-WATCHER] Failed to attach watcher on project.open: ${watchErr?.message ?? watchErr}`);
+                }
+              }
+              ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+            })
+            .catch((err: any) => {
+              ws.send(
+                JSON.stringify({
+                  jsonrpc: '2.0',
+                  error: { code: -32000, message: err?.message ?? `Workspace RPC ${method} failed` },
+                  id
+                })
+              );
+            });
+        }
+        break;
+      }
+
+      case 'ai.prompt':
+      case 'ai.status': {
+        if (isAiDirectorMethod(method)) {
+          Promise.resolve()
+            .then(() => (this.aiDirectorHandlers[method] as (p: any) => any)(params ?? {}))
+            .then((result: any) => {
+              ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+            })
+            .catch((err: any) => {
+              ws.send(
+                JSON.stringify({
+                  jsonrpc: '2.0',
+                  error: { code: -32000, message: err?.message ?? `AI Director RPC ${method} failed` },
+                  id
+                })
+              );
+            });
         }
         break;
       }

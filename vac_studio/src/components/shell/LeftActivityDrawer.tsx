@@ -22,6 +22,12 @@ export interface ArmoryTemplateCard {
   description?: string;
 }
 
+export interface WorkspaceProjectOption {
+  id: string;
+  name: string;
+  engine?: string;
+}
+
 export interface LeftActivityDrawerProps {
   isOpen: boolean;
   activeTab: LeftRailTab;
@@ -34,6 +40,11 @@ export interface LeftActivityDrawerProps {
   fps?: number;
   astSyncStatus?: 'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED';
   projectName?: string;
+  projects?: WorkspaceProjectOption[];
+  activeProjectId?: string | null;
+  onSelectProject?: (projectId: string) => void;
+  onCreateProject?: () => void;
+  isCreatingProject?: boolean;
   templates: ArmoryTemplateCard[];
   templateTotal?: number | null;
   templateQuery: string;
@@ -66,6 +77,11 @@ const COPY = {
     mdzBadge: 'MDZ',
     opaqueBadge: '🔒 OPAQUE',
     clickToSeek: 'Click to seek playhead to scene start',
+    projectSelectLabel: 'Workspace Project',
+    builtinProjectOption: 'Built-in Demo',
+    newProjectBtn: '+ New',
+    creatingProjectBtn: '...',
+    newProjectTitle: 'Create new disk workspace project',
   },
   zh: {
     railExplorer: '项目资源管理器',
@@ -87,6 +103,11 @@ const COPY = {
     mdzBadge: 'MDZ',
     opaqueBadge: '🔒 OPAQUE',
     clickToSeek: '点击跳转播放头至该场景起始帧',
+    projectSelectLabel: '工作区工程',
+    builtinProjectOption: '内置示例工程',
+    newProjectBtn: '+ 新建',
+    creatingProjectBtn: '...',
+    newProjectTitle: '新建磁盘工作区工程',
   },
 } as const;
 
@@ -107,6 +128,11 @@ export const LeftActivityDrawer: React.FC<LeftActivityDrawerProps> = ({
   fps = 60,
   astSyncStatus = 'CLEAN',
   projectName,
+  projects = [],
+  activeProjectId = null,
+  onSelectProject,
+  onCreateProject,
+  isCreatingProject = false,
   templates,
   templateTotal = null,
   templateQuery,
@@ -235,6 +261,50 @@ export const LeftActivityDrawer: React.FC<LeftActivityDrawerProps> = ({
                     {projectName}
                   </span>
                 )}
+              </div>
+
+              {/* M6 Real Disk Workspace Project Switcher & New Project Bar */}
+              <div
+                className="px-2.5 py-2 flex items-center gap-1.5 shrink-0 min-w-0"
+                style={{
+                  background: 'var(--vac-bg-obsidian, #0D0E11)',
+                  borderBottom: '1px solid var(--vac-hairline, rgba(255, 255, 255, 0.08))',
+                }}
+              >
+                <select
+                  data-testid="project-switcher-select"
+                  aria-label={t.projectSelectLabel}
+                  value={activeProjectId ?? '__builtin__'}
+                  onChange={(e) => onSelectProject?.(e.target.value)}
+                  className="flex-1 min-w-0 h-7 px-2 rounded-md text-[11px] font-mono truncate focus:outline-none cursor-pointer"
+                  style={{
+                    background: 'var(--vac-bg-elevated, #1C1F26)',
+                    border: '1px solid var(--vac-hairline, rgba(255, 255, 255, 0.12))',
+                    color: 'var(--vac-text-primary, #F5F5F7)',
+                  }}
+                >
+                  <option value="__builtin__">{t.builtinProjectOption}</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="project-create-btn"
+                  disabled={!daemonConnected || isCreatingProject}
+                  onClick={() => onCreateProject?.()}
+                  title={t.newProjectTitle}
+                  className="h-7 px-2 rounded-md text-[10.5px] font-semibold shrink-0 whitespace-nowrap transition-opacity cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    background: 'rgba(10, 132, 255, 0.16)',
+                    border: '1px solid rgba(10, 132, 255, 0.35)',
+                    color: 'var(--vac-blue, #0A84FF)',
+                  }}
+                >
+                  {isCreatingProject ? t.creatingProjectBtn : t.newProjectBtn}
+                </button>
               </div>
 
               {/* Scenes Tree */}
