@@ -100,3 +100,21 @@ Violating any red line is an automatic Stage-3 `REJECTED` verdict:
    - All Windows commands and scripts must be PowerShell 5.1 compatible: never use `&&` or `||` chaining (use `;` with `$LASTEXITCODE` / `$?` checks), never assume POSIX flags (`rm -rf`, `head -n`, `grep`), and ensure cross-platform Node/TS scripts work on both Windows and Linux CI.
 4. **Zero Untracked File Pollution**:
    - Never commit or leave behind temporary logs, ad-hoc test artifacts, `.vac/runtime.json`, `cookies.txt`, scratch videos, or untracked build dumps inside the repository. Permanent audit evidence belongs exclusively in `reports/audits/`.
+
+---
+
+## 4. Operational Clauses from Task Playbook (`VAC-TASK-PLAYBOOK.md`)
+
+All roles and stages in this charter operate under [`VAC-TASK-PLAYBOOK.md`](VAC-TASK-PLAYBOOK.md) (packaged for cross-project reuse as [`skills/vac-project-autopilot/SKILL.md`](skills/vac-project-autopilot/SKILL.md)). Three operational clauses are binding on every dispatch:
+
+1. **Independent Thinking — Evidence Over Bot Deference**:
+   - Neither Dev Workers, Integrators, nor Auditors may blindly defer to unverified bot, reviewer, or subagent objections.
+   - Every critique or review comment MUST be verified independently against source code, specification contracts, and reproducible command outputs. Confirmed defects are fixed at root cause; false positives are rebutted with concrete evidence.
+2. **Explicit Test-Depth Tiering (`Light` / `Standard` / `Heavy`)**:
+   - Every task card and worker brief MUST declare an explicit test-depth tier:
+     - **`Light`**: Docs, copy, or isolated low-risk single-file tweaks → targeted typecheck/lint/unit check; no independent audit required.
+     - **`Standard`**: Normal feature work, refactors, or bug fixes → `npm run build` + module unit/contract tests + adjacent regression gates; independent audit optional based on blast radius.
+     - **`Heavy`**: Milestone merges into `main`, core engine/protocol/security/render-pipeline changes → 100% build + full M0–M(N) regression + real Chrome CDP E2E + adversarial negative controls + mandatory `gemini-4-carbon-medium` independent audit + Linux CI `GREEN`.
+3. **Out-of-Scope Findings Logged Without Unsolicited Edits**:
+   - Any unrelated defect, refactor opportunity, or code smell discovered while executing an assigned slice MUST NOT be edited opportunistically.
+   - Log such items concisely in an `Out-of-Scope Findings` section at the end of the worker/auditor report so the Coordinator and user can triage them cleanly without contaminating the current diff.

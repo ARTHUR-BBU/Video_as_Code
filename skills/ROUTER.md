@@ -1,9 +1,9 @@
 # Video-as-Code Skills Router (`skills/ROUTER.md`)
 
-> **Purpose**: Single deterministic routing table (11 repo slots, 1-to-1 with `skills/manifest.json` and `DEPENDENCIES.md`) eliminating multi-skill collisions.
+> **Purpose**: Single deterministic routing table (12 repo slots, 1-to-1 with `skills/manifest.json` and `DEPENDENCIES.md`) eliminating multi-skill collisions.
 > Always resolve **one leaf execution owner** first, then follow its `pipeline` chain (e.g., `cinetic` -> `earshot` -> `motion-video-director` QA gate).
 
-## 1. Mutually Exclusive Repo Routing Matrix (11 Slots)
+## 1. Mutually Exclusive Repo Routing Matrix (12 Slots)
 
 | # | User Intent | Unique Owner | Status in Repo | Pipeline / Next Stage |
 |---|---|---|---|---|
@@ -18,12 +18,13 @@
 | 9 | **Render 3D photographic stills of software with lens depth-of-field & room light** | `photographing-software` | `ready-in-repo` | `device-frames` |
 | 10 | **Frame screenshots, videos, or mockups in clean 2D hardware geometry** | `device-frames` | `ready-in-repo` | Self-contained CSS/SVG |
 | 11 | **Extract palette, typography, and elements from a reference into a live taste canvas** | `extract-taste` | `ready-in-repo` | `taste-skill` (downstream build) |
+| 12 | **Orchestrate multi-agent project delivery, swarm milestones, task playbooks & UAT gates** | `vac-project-autopilot` | `ready-in-repo` | Self-contained (`VAC-TASK-PLAYBOOK.md` / `VAC-STUDIO-DEV-CHARTER.md`) |
 
 ## 2. Canonical Script Path Convention
 All cross-skill script invocations **must** use **repo-root-relative paths**: `skills/<skill>/scripts/<script>`. Bare `scripts/...` paths are forbidden in cross-skill references.
 
 ## 3. Optional Host/Global Extensions (Outside Repo)
-Host environments may additionally expose global skills (e.g., `web-sims`, `hyperframes`). They are **not** counted in the 11 repo slots above and are optional host-level extensions.
+Host environments may additionally expose global skills (e.g., `web-sims`, `hyperframes`). They are **not** counted in the 12 repo slots above and are optional host-level extensions.
 
 ## 4. Upstream Skill Maintenance & Upgrade Protocol
 All skills in `skills/` (including absorbed rule sets) are tracked in `skills/upstreams.lock.json` against `skills/schemas/skills-upstreams.v1.json`.
