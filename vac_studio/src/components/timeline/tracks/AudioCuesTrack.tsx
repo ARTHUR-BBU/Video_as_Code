@@ -17,12 +17,14 @@ interface AudioCuesTrackProps {
   audioCues: AudioCueTrackItem[];
   totalFrames: number;
   zoom?: number;
+  hideInlineLabel?: boolean;
 }
 
 export const AudioCuesTrack: React.FC<AudioCuesTrackProps> = React.memo(({
   audioCues,
   totalFrames = 900,
-  zoom: _zoom
+  zoom: _zoom,
+  hideInlineLabel = false
 }) => {
   return (
     <div
@@ -30,9 +32,11 @@ export const AudioCuesTrack: React.FC<AudioCuesTrackProps> = React.memo(({
       className="relative h-8 bg-[#090b0e] border-b border-[#232733] select-none overflow-hidden flex items-center px-1 font-mono text-[9px]"
     >
       {/* Track Label */}
-      <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f]">
-        Track 4: Earshot Audio
-      </div>
+      {!hideInlineLabel && (
+        <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f]">
+          Track 4: Earshot Audio
+        </div>
+      )}
 
       {/* Simulated Audio Waveform Bed */}
       <div className="w-full h-full absolute inset-0 opacity-20 pointer-events-none flex items-center px-2">
@@ -40,7 +44,7 @@ export const AudioCuesTrack: React.FC<AudioCuesTrackProps> = React.memo(({
       </div>
 
       {/* Render Audio Cue Trigger Points and Stop-Down Ducking Slots */}
-      <div className="w-full h-5 relative mt-1 z-10">
+      <div className={`w-full h-5 relative z-10 ${hideInlineLabel ? '' : 'mt-1'}`}>
         {audioCues.map((cue) => {
           const leftPercent = (cue.triggerFrame / totalFrames) * 100;
           const isLeadOffset = cue.offsetMs < 0;

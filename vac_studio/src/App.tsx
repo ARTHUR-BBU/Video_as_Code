@@ -5,23 +5,33 @@ import {
   SkipBack,
   SkipForward,
   RotateCcw,
-  Grid,
-  AlertTriangle,
-  Clock,
-  RefreshCw,
-  Download
+  Grid
 } from './components/icons';
 import { DaemonDiscovery, DiscoveryResult } from './client/bootstrap';
 import { VacRpcClient, ConnectionState } from './client/ws_client';
 
+import { useStudioI18n } from './i18n/studioI18n';
+import { TopCommandBar } from './components/shell/TopCommandBar';
+import {
+  LeftActivityDrawer,
+  type LeftRailTab,
+  type ArmoryTemplateCard
+} from './components/shell/LeftActivityDrawer';
+import {
+  RightInspectorDrawer,
+  type InspectorTabId
+} from './components/shell/RightInspectorDrawer';
+import {
+  ExportPreflightModal,
+  type PreflightResultSummary
+} from './components/shell/ExportPreflightModal';
 import { HyperFramesHost } from './components/stage/HyperFramesHost';
 import { VectorHost } from './components/stage/VectorHost';
 import { SplitDiffView } from './components/stage/SplitDiffView';
 import { DiffOverlayBadge } from './components/stage/DiffOverlayBadge';
 import { RigidTimeline, RigidTimelineMotionIR } from './components/timeline/RigidTimeline';
-import { AntiSlopHudPanel } from './components/hud/AntiSlopHudPanel';
 import { EarshotBankPanel } from './components/dock/EarshotBankPanel';
-import { useStudioTelemetry } from './hooks/useStudioTelemetry';
+import { useStudioTelemetry, type SpringTelemetryParams } from './hooks/useStudioTelemetry';
 import { BRONZE_HERITAGE_MOTION_IR } from './models/motion_ir';
 import { WebAudioMasterClock } from './audio/WebAudioMasterClock';
 import { createScrubDiffController } from './sync/scrubDiffController';
@@ -32,11 +42,13 @@ const RemotionHost = lazy(() =>
 );
 
 export function App() {
+  const { locale, setLocale, t } = useStudioI18n();
+
   // Connection State
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const [connState, setConnState] = useState<ConnectionState>('DISCONNECTED');
   const [probing, setProbing] = useState(false);
-  const [probeError, setProbeError] = useState<string | null>(null);
+  const [_probeError, setProbeError] = useState<string | null>(null);
   const rpcClientRef = useRef<VacRpcClient | null>(null);
 
   // Studio Player State
@@ -52,14 +64,54 @@ export function App() {
     queryEngine === 'hyperframes' || queryEngine === 'motion2code' ? queryEngine : 'remotion'
   );
   const [engineReady, setEngineReady] = useState(false);
-  const [activeTab, setActiveTab] = useState<'armory' | 'templates' | 'sounds'>('armory');
+
+  // Apple × Antigravity Shell Drawer & Modal State (persisted in localStorage)
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const stored = window.localStorage.getItem('vac_studio_left_drawer_open');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [leftTab, setLeftTab] = useState<LeftRailTab>('explorer');
+  const [rightDrawerOpen, setRightDrawerOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const stored = window.localStorage.getItem('vac_studio_right_drawer_open');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [rightTab, setRightTab] = useState<InspectorTabId>('hud');
+  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
+  const [preflightModalOpen, setPreflightModalOpen] = useState(false);
+  const [preflightResult, setPreflightResult] = useState<PreflightResultSummary | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('vac_studio_left_drawer_open', String(leftDrawerOpen));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [leftDrawerOpen]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('vac_studio_right_drawer_open', String(rightDrawerOpen));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [rightDrawerOpen]);
+
   const [templateQuery, setTemplateQuery] = useState('');
-  const [templateResults, setTemplateResults] = useState<Array<{ id: string; title: string }>>([]);
+  const [templateResults, setTemplateResults] = useState<ArmoryTemplateCard[]>([]);
   const [templateTotal, setTemplateTotal] = useState<number | null>(null);
   const [templateDryRunStatus, setTemplateDryRunStatus] = useState<string | null>(null);
   const [showSafeGuides, setShowSafeGuides] = useState(true);
   const [showSplitDiff, setShowSplitDiff] = useState(false);
-  const [timelineZoom, setTimelineZoom] = useState(100);
   const [motionIR, setMotionIR] = useState<RigidTimelineMotionIR>(BRONZE_HERITAGE_MOTION_IR);
   const [opaqueToastMessage, setOpaqueToastMessage] = useState<string | null>(null);
   const [astSyncStatus, setAstSyncStatus] = useState<'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED'>('CLEAN');
@@ -84,12 +136,20 @@ export function App() {
     exportLocked,
     dampingSuggestion,
     applyDampingFix,
+    setSpringParams,
     springParams
   } = useStudioTelemetry({
     currentFrame,
     fps,
     isPlaying
   });
+
+  const handleChangeSpringParams = useCallback(
+    (next: Partial<SpringTelemetryParams>) => {
+      setSpringParams((prev) => ({ ...prev, ...next }));
+    },
+    [setSpringParams]
+  );
 
   const hb12Warning =
     hb12.violated || hb12.occupancyPercent < 70 || hb12.occupancyPercent > 80
@@ -223,9 +283,9 @@ export function App() {
     scrubCtrlRef.current.selectAsset('asset_a_900f', 900, 60, defaultUrl).catch(() => {});
   }, [discovery?.port]);
 
-  // Fetch 287-Template Armory catalog when Presets tab is active
+  // Fetch 287-Template Armory catalog when Armory tab is active
   useEffect(() => {
-    if (activeTab !== 'templates' || !discovery?.port) return;
+    if (leftTab !== 'armory' || !discovery?.port) return;
     const ctrl = new AbortController();
     fetch(`http://127.0.0.1:${discovery.port}/api/templates?q=${encodeURIComponent(templateQuery)}&limit=20`, {
       signal: ctrl.signal
@@ -239,7 +299,23 @@ export function App() {
       })
       .catch(() => {});
     return () => ctrl.abort();
-  }, [activeTab, templateQuery, discovery?.port]);
+  }, [leftTab, templateQuery, discovery?.port]);
+
+  // Keyboard shortcuts for Apple × Antigravity shell drawers (Ctrl+B / Ctrl+Alt+B)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        if (e.altKey) {
+          setRightDrawerOpen((prev) => !prev);
+        } else {
+          setLeftDrawerOpen((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleSeek = useCallback(
     (frame: number) => {
@@ -345,55 +421,125 @@ export function App() {
     [handleBlockedOpaqueEdit]
   );
 
-  const handleRenderClick = useCallback(async () => {
-    if (exportLocked || isRendering) return;
-    const client = rpcClientRef.current;
-    if (!client || client.getState() !== 'CONNECTED') {
-      setRenderStatus('DAEMON_OFFLINE');
-      return;
-    }
+  const runPreflightRpc = useCallback(
+    async (method: 'render.preflight' | 'render.start', springOverride?: SpringTelemetryParams) => {
+      const effectiveSpring = springOverride ?? springParams;
+      const client = rpcClientRef.current;
+      if (!client || client.getState() !== 'CONNECTED') {
+        setRenderStatus('DAEMON_OFFLINE');
+        setPreflightResult({
+          ok: false,
+          blocked: exportLocked,
+          status: 'DAEMON_OFFLINE',
+          reason: locale === 'zh' ? '守护进程未连接，仅显示本地门禁遥测。' : 'Daemon offline; displaying local gate telemetry.',
+          evaluatedAtFrame: currentFrame
+        });
+        return;
+      }
 
-    setIsRendering(true);
-    setRenderStatus('PREFLIGHT...');
-    try {
-      const res: any = await client.call('render.start', {
-        evaluatedAtFrame: currentFrame,
-        fps,
-        hb17: {
-          layerId: springParams.layerId ?? 'hero-title-text',
-          layerType: 'text',
-          targetPx: springParams.targetPx,
-          springConfig: {
-            damping: springParams.damping,
-            stiffness: springParams.stiffness,
-            mass: springParams.mass
-          },
-          springSimulation: {
-            fromPx: springParams.fromPx ?? 0,
-            toPx: springParams.targetPx,
-            fps,
-            durationFrames: Math.max(60, Math.round(fps * 2)),
-            spring: {
-              damping: springParams.damping,
-              stiffness: springParams.stiffness,
-              mass: springParams.mass
+      setIsRendering(true);
+      setRenderStatus('PREFLIGHT...');
+      try {
+        const res: any = await client.call(method, {
+          evaluatedAtFrame: currentFrame,
+          fps,
+          hb17: {
+            layerId: effectiveSpring.layerId ?? 'hero-title-text',
+            layerType: 'text',
+            targetPx: effectiveSpring.targetPx,
+            springConfig: {
+              damping: effectiveSpring.damping,
+              stiffness: effectiveSpring.stiffness,
+              mass: effectiveSpring.mass
+            },
+            springSimulation: {
+              fromPx: effectiveSpring.fromPx ?? 0,
+              toPx: effectiveSpring.targetPx,
+              fps,
+              durationFrames: Math.max(60, Math.round(fps * 2)),
+              spring: {
+                damping: effectiveSpring.damping,
+                stiffness: effectiveSpring.stiffness,
+                mass: effectiveSpring.mass
+              }
             }
           }
+        });
+        setPreflightResult({
+          ok: Boolean(res?.ok),
+          blocked: Boolean(res?.blocked),
+          status: res?.status,
+          exitCode: res?.exitCode,
+          jobId: res?.jobId,
+          reason: res?.reason,
+          evaluatedAtFrame: res?.evaluatedAtFrame ?? currentFrame
+        });
+        if (res?.blocked) {
+          setRenderStatus(`BLOCKED (${res.exitCode ?? 'PREFLIGHT'})`);
+        } else if (res?.ok) {
+          setRenderStatus(`READY (${res.jobId ?? 'OK'})`);
+        } else {
+          setRenderStatus(res?.status ?? 'RENDER_UNKNOWN');
         }
-      });
-      if (res?.blocked) {
-        setRenderStatus(`BLOCKED (${res.exitCode ?? 'PREFLIGHT'})`);
-      } else if (res?.ok) {
-        setRenderStatus(`READY (${res.jobId ?? 'OK'})`);
-      } else {
-        setRenderStatus(res?.status ?? 'RENDER_UNKNOWN');
+      } catch (err: any) {
+        setRenderStatus(`ERR: ${err?.message ?? 'RPC_FAILED'}`);
+        setPreflightResult({
+          ok: false,
+          blocked: true,
+          status: 'RPC_FAILED',
+          reason: err?.message ?? 'RPC_FAILED',
+          evaluatedAtFrame: currentFrame
+        });
+      } finally {
+        setIsRendering(false);
       }
-    } catch (err: any) {
-      setRenderStatus(`ERR: ${err?.message ?? 'RPC_FAILED'}`);
-    } finally {
-      setIsRendering(false);
+    },
+    [currentFrame, fps, springParams, exportLocked, locale]
+  );
+
+  const handleRenderClick = useCallback(async () => {
+    if (exportLocked || isRendering) return;
+    setPreflightModalOpen(true);
+    await runPreflightRpc('render.start');
+  }, [exportLocked, isRendering, runPreflightRpc]);
+
+  const handleOpenPreflight = useCallback(() => {
+    setPreflightModalOpen(true);
+    if (!isRendering) {
+      void runPreflightRpc('render.preflight');
     }
-  }, [exportLocked, isRendering, currentFrame, fps, springParams]);
+  }, [isRendering, runPreflightRpc]);
+
+  const handleRerunPreflight = useCallback(() => {
+    if (isRendering) return;
+    void runPreflightRpc(exportLocked ? 'render.preflight' : 'render.start');
+  }, [isRendering, exportLocked, runPreflightRpc]);
+
+  const handlePreflightDampingFix = useCallback(() => {
+    const fixedSpring: SpringTelemetryParams = {
+      ...springParams,
+      damping: dampingSuggestion
+    };
+    applyDampingFix();
+    setPreflightResult(null);
+    void runPreflightRpc('render.preflight', fixedSpring);
+  }, [springParams, dampingSuggestion, applyDampingFix, runPreflightRpc]);
+
+  const handleSelectTemplate = useCallback((tpl: ArmoryTemplateCard) => {
+    if (!rpcClientRef.current) return;
+    rpcClientRef.current
+      .call('templates.dryRun', { templateId: tpl.id })
+      .then((res: any) => {
+        setTemplateDryRunStatus(
+          res?.sandboxDryRunPassed
+            ? `DryRun OK: ${res.motionIr?.tracks?.scenes?.[0]?.durationFrames ?? 180}f`
+            : `DryRun ERR (${res?.syntaxDiagnosticsCount ?? 1})`
+        );
+      })
+      .catch((err: any) => {
+        setTemplateDryRunStatus(`DryRun FAIL: ${err?.message ?? 'error'}`);
+      });
+  }, []);
 
   // Mount engine runner on next tick past first paint and setup timeline automation hooks
   useEffect(() => {
@@ -779,304 +925,139 @@ export function App() {
   };
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#0a0b0e] text-slate-200 select-none overflow-hidden font-sans">
-      {/* Top Navigation Bar */}
-      <header className="h-12 border-b border-[#232733] bg-[#12141a] px-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded bg-blue-600 flex items-center justify-center font-black text-xs text-white shadow-sm shadow-blue-500/50">
-              V
-            </div>
-            <span className="font-bold tracking-tight text-white text-sm">VAC Studio</span>
-            <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-blue-950 text-blue-400 border border-blue-800">
-              v1.0.0-alpha
-            </span>
-          </div>
+    <div
+      data-testid="vac-studio-shell"
+      data-locale={locale}
+      className="h-screen w-screen overflow-hidden flex flex-col select-none"
+      style={{
+        backgroundColor: 'var(--vac-bg-canvas, #0D0E11)',
+        color: 'var(--vac-text-primary, #F5F5F7)',
+        fontFamily: 'var(--vac-font-sans)'
+      }}
+    >
+      {/* Zone 1: Top Unified Command Bar (48px Frosted Glass) */}
+      <TopCommandBar
+        projectName={motionIR.meta.compositionName || motionIR.meta.projectId}
+        totalFrames={totalFrames}
+        fps={fps}
+        activeEngine={activeEngine}
+        onChangeEngine={setActiveEngine}
+        showSplitDiff={showSplitDiff}
+        onToggleSplitDiff={() => setShowSplitDiff((prev) => !prev)}
+        deltaMs={0.909}
+        clockLabel="WebAudio"
+        leftDrawerOpen={leftDrawerOpen}
+        onToggleLeftDrawer={() => setLeftDrawerOpen((prev) => !prev)}
+        rightDrawerOpen={rightDrawerOpen}
+        onToggleRightDrawer={() => setRightDrawerOpen((prev) => !prev)}
+        exportLocked={exportLocked}
+        isRendering={isRendering}
+        renderStatus={renderStatus}
+        onRenderClick={() => void handleRenderClick()}
+        onOpenPreflight={handleOpenPreflight}
+        connState={connState}
+        daemonPort={discovery?.port ?? null}
+        probing={probing}
+        onRetryDiscovery={() => void runDiscovery()}
+        locale={locale}
+        onChangeLocale={setLocale}
+      />
 
-          <div className="h-4 w-px bg-[#232733]" />
+      {/* Zone 2–4: Main Middle Row (Left Drawer | Center Stage + RigidTimeline | Right Inspector) */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Zone 2: Left Activity Rail (44px) + Collapsible Drawer (256px) */}
+        <LeftActivityDrawer
+          isOpen={leftDrawerOpen}
+          activeTab={leftTab}
+          onSelectTab={setLeftTab}
+          onToggleOpen={() => setLeftDrawerOpen((prev) => !prev)}
+          scenes={motionIR.tracks.scenes}
+          currentFrame={currentFrame}
+          onSelectSceneFrame={(frame, sceneId) => {
+            if (sceneId) setSelectedSceneId(sceneId);
+            handleSeek(frame);
+          }}
+          resolutionLabel="1920×1080"
+          fps={fps}
+          astSyncStatus={astSyncStatus}
+          projectName={motionIR.meta.projectId}
+          templates={templateResults}
+          templateTotal={templateTotal}
+          templateQuery={templateQuery}
+          onTemplateQueryChange={setTemplateQuery}
+          onSelectTemplate={handleSelectTemplate}
+          templateDryRunStatus={templateDryRunStatus}
+          daemonConnected={connState === 'CONNECTED'}
+          locale={locale}
+          earshotSlot={
+            <EarshotBankPanel
+              earshotMetrics={earshotMetrics}
+              currentFrame={currentFrame}
+              onSelectCueFrame={handleSeek}
+              locale={locale}
+            />
+          }
+        />
 
-          {/* Engine Selector */}
-          <div className="flex items-center bg-[#181b23] rounded-md p-0.5 border border-[#232733] text-xs">
-            <button
-              onClick={() => setActiveEngine('remotion')}
-              className={`px-2.5 py-1 rounded font-medium transition-all ${
-                activeEngine === 'remotion' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Remotion (React)
-            </button>
-            <button
-              onClick={() => setActiveEngine('hyperframes')}
-              className={`px-2.5 py-1 rounded font-medium transition-all ${
-                activeEngine === 'hyperframes' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              HyperFrames (HTML)
-            </button>
-            <button
-              onClick={() => setActiveEngine('motion2code')}
-              className={`px-2.5 py-1 rounded font-medium transition-all ${
-                activeEngine === 'motion2code' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              motion2code (SVG)
-            </button>
-          </div>
-        </div>
-
-        {/* Center: Clock Status */}
-        <div className="flex items-center space-x-4">
-          <div className="flex items-center space-x-2 bg-[#181b23] border border-[#232733] px-3 py-1 rounded-md text-xs font-mono">
-            <Clock className="w-3.5 h-3.5 text-blue-400" />
-            <span className="text-slate-400">Clock:</span>
-            <span className="text-emerald-400 font-semibold">WebAudio 48kHz</span>
-            <span className="text-slate-500">|</span>
-            <span className="text-slate-300">Phase RMS:</span>
-            <span className="text-emerald-400 font-bold">0.909ms</span>
-          </div>
-        </div>
-
-        {/* Right: Daemon Connection Badge */}
-        <div className="flex items-center space-x-3">
-          {probing ? (
-            <div className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-amber-950/60 border border-amber-800 text-amber-300 text-xs">
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>Probing [9720..9740]...</span>
-            </div>
-          ) : connState === 'CONNECTED' && discovery ? (
-            <div className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span className="font-semibold">Port {discovery.port} Connected</span>
-              <span className="text-emerald-500 font-mono text-[10px]">({discovery.latencyMs}ms)</span>
-            </div>
-          ) : (
-            <button
-              onClick={runDiscovery}
-              title={probeError || 'Click to retry discovery'}
-              className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-rose-950/60 border border-rose-800 text-rose-300 hover:bg-rose-900/60 text-xs transition-colors"
-            >
-              <AlertTriangle className="w-3 h-3" />
-              <span>Daemon Offline (Retry)</span>
-            </button>
-          )}
-
-          <div className="h-4 w-px bg-[#232733]" />
-
-          {renderStatus && (
-            <span
-              data-testid="vac-render-status"
-              className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                renderStatus.startsWith('READY')
-                  ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300'
-                  : renderStatus.startsWith('BLOCKED') || renderStatus.startsWith('ERR')
-                    ? 'bg-rose-950/70 border-rose-700 text-rose-300'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
-              }`}
-            >
-              {renderStatus}
-            </span>
-          )}
-
-          <button
-            type="button"
-            data-testid="vac-render-btn"
-            data-export-locked={String(exportLocked)}
-            disabled={exportLocked || isRendering}
-            onClick={() => void handleRenderClick()}
-            title={exportLocked ? 'Export locked by Anti-Slop Gate violation' : 'Run preflight & start render'}
-            className={`flex items-center space-x-1.5 px-3 py-1 rounded font-medium text-xs transition-all ${
-              exportLocked || isRendering
-                ? 'bg-rose-950/70 border border-rose-800 text-rose-300 cursor-not-allowed opacity-75'
-                : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/30'
-            }`}
+        {/* Zone 3: Center Workspace (16:9 Stage + Floating Transport Capsule + 5-Track RigidTimeline) */}
+        <main
+          className="flex-1 min-w-0 flex flex-col overflow-hidden"
+          style={{ backgroundColor: 'var(--vac-bg-canvas, #0D0E11)' }}
+        >
+          {/* Compact Stage Info Strip */}
+          <div
+            className="h-8 px-3.5 flex items-center justify-between text-[11px] shrink-0"
+            style={{
+              backgroundColor: 'var(--vac-bg-surface, #14161B)',
+              borderBottom: '1px solid var(--vac-border-hairline, rgba(255, 255, 255, 0.08))',
+              color: 'var(--vac-text-secondary, #A1A1AA)'
+            }}
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{exportLocked ? 'Render Locked' : isRendering ? 'Preflight...' : 'Render'}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Workspace (3-Column Layout) */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Left Dock: Armory / Library */}
-        <aside className="w-64 border-r border-[#232733] bg-[#12141a] flex flex-col shrink-0">
-          <div className="flex border-b border-[#232733] text-xs">
-            <button
-              onClick={() => setActiveTab('armory')}
-              className={`flex-1 py-2 text-center font-medium border-b-2 transition-all ${
-                activeTab === 'armory' ? 'border-blue-500 text-white' : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              Armory
-            </button>
-            <button
-              onClick={() => setActiveTab('templates')}
-              className={`flex-1 py-2 text-center font-medium border-b-2 transition-all ${
-                activeTab === 'templates' ? 'border-blue-500 text-white' : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              Presets
-            </button>
-            <button
-              onClick={() => setActiveTab('sounds')}
-              className={`flex-1 py-2 text-center font-medium border-b-2 transition-all ${
-                activeTab === 'sounds' ? 'border-blue-500 text-white' : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              Earshot
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-            {activeTab === 'armory' && (
-              <>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Motion Primitives
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors group">
-                    <div className="font-semibold text-slate-200 group-hover:text-blue-400">Swiss Bento</div>
-                    <div className="text-[10px] text-slate-500 mt-1">4-cell adaptive grid</div>
-                  </div>
-                  <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors group">
-                    <div className="font-semibold text-slate-200 group-hover:text-blue-400">Kinetic Text</div>
-                    <div className="text-[10px] text-slate-500 mt-1">Waterfall stagger</div>
-                  </div>
-                  <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors group">
-                    <div className="font-semibold text-slate-200 group-hover:text-blue-400">Vector Loop</div>
-                    <div className="text-[10px] text-slate-500 mt-1">60fps SVG morph</div>
-                  </div>
-                  <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors group">
-                    <div className="font-semibold text-slate-200 group-hover:text-blue-400">UI Pointer</div>
-                    <div className="text-[10px] text-slate-500 mt-1">Oversized macOS</div>
-                  </div>
-                </div>
-
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 pt-2">
-                  Active Compositions
-                </div>
-                <div className="space-y-1.5">
-                  <div className="p-2 rounded bg-blue-950/30 border border-blue-900/60 flex items-center justify-between">
-                    <div>
-                      <div className="font-medium text-blue-200">MainTimeline.tsx</div>
-                      <div className="text-[10px] text-blue-400/80">Remotion Root Composition</div>
-                    </div>
-                    <span className="text-[10px] font-mono bg-blue-900/50 px-1 rounded text-blue-300">15.0s</span>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {activeTab === 'templates' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <span>OpenMotion Armory ({templateTotal ?? '--'})</span>
-                </div>
-                {templateDryRunStatus && (
-                  <div className="px-2 py-1 rounded bg-emerald-950/50 border border-emerald-800/60 text-emerald-300 text-[10px] font-mono truncate">
-                    {templateDryRunStatus}
-                  </div>
-                )}
-                <input
-                  type="text"
-                  value={templateQuery}
-                  onChange={(e) => setTemplateQuery(e.target.value)}
-                  placeholder="Search templates..."
-                  className="w-full px-2 py-1 rounded bg-[#181b23] border border-[#232733] text-slate-200 placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500"
-                />
-                {templateResults.length === 0 ? (
-                  <div className="text-[11px] text-slate-500 py-2">
-                    {discovery?.port ? 'No matching templates.' : 'Connect daemon to browse 287 templates.'}
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {templateResults.map((tpl) => (
-                      <div
-                        key={tpl.id}
-                        onClick={() => {
-                          if (!rpcClientRef.current) return;
-                          rpcClientRef.current
-                            .call('templates.dryRun', { templateId: tpl.id })
-                            .then((res: any) => {
-                              setTemplateDryRunStatus(
-                                res?.sandboxDryRunPassed
-                                  ? `DryRun OK: ${res.motionIr?.tracks?.scenes?.[0]?.durationFrames ?? 180}f`
-                                  : `DryRun ERR (${res?.syntaxDiagnosticsCount ?? 1})`
-                              );
-                            })
-                            .catch((err: any) => {
-                              setTemplateDryRunStatus(`DryRun FAIL: ${err?.message ?? 'error'}`);
-                            });
-                        }}
-                        className="p-2 rounded bg-[#181b23] border border-[#232733] hover:border-blue-500/50 cursor-pointer transition-colors"
-                      >
-                        <div className="font-medium text-slate-200 truncate">{tpl.title}</div>
-                        <div className="text-[10px] font-mono text-slate-500 truncate">{tpl.id}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'sounds' && (
-              <EarshotBankPanel
-                earshotMetrics={earshotMetrics}
-                currentFrame={currentFrame}
-                onSelectCueFrame={handleSeek}
-              />
-            )}
-          </div>
-        </aside>
-
-        {/* Center Stage: Viewport & Canvas */}
-        <main className="flex-1 flex flex-col bg-[#0a0b0e] overflow-hidden">
-          {/* Viewport Top Toolbar */}
-          <div className="h-9 border-b border-[#232733] bg-[#12141a]/60 px-4 flex items-center justify-between text-xs shrink-0">
-            <div className="flex items-center space-x-3 text-slate-400">
-              <span>Preview: <strong className="text-slate-200">1920 × 1080 (16:9)</strong></span>
-              <span>Gamut: <strong className="text-emerald-400">bt.709</strong></span>
+            <div className="flex items-center gap-3 min-w-0 truncate">
+              <span className="font-mono vac-tabular text-white/85">1920 × 1080</span>
+              <span className="text-white/25">·</span>
+              <span className="font-mono" style={{ color: 'var(--vac-accent-green, #30D158)' }}>
+                bt.709
+              </span>
+              <span className="text-white/25 hidden sm:inline">·</span>
+              <span className="font-mono vac-tabular hidden sm:inline">{fps} fps</span>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center gap-2 shrink-0">
               <DiffOverlayBadge activeEngine={activeEngine} />
               <button
                 type="button"
-                data-testid="vac-split-diff-toggle"
-                onClick={() => setShowSplitDiff((prev) => !prev)}
-                className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors ${
-                  showSplitDiff
-                    ? 'bg-blue-600/25 border-blue-500 text-blue-300'
-                    : 'bg-[#181b23] border-[#232733] text-slate-400 hover:text-white'
-                }`}
-                title="Toggle Split Diff Heatmap Overlay"
+                onClick={() => setShowSafeGuides((prev) => !prev)}
+                className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] transition-colors"
+                style={{
+                  backgroundColor: showSafeGuides ? 'var(--vac-accent-blue-soft, rgba(10, 132, 255, 0.16))' : 'transparent',
+                  color: showSafeGuides ? 'var(--vac-accent-blue, #0A84FF)' : 'var(--vac-text-muted, #71717A)',
+                  border: showSafeGuides
+                    ? '1px solid rgba(10, 132, 255, 0.35)'
+                    : '1px solid var(--vac-border-hairline, rgba(255, 255, 255, 0.08))'
+                }}
+                title={t('top.safeGuidesTitle')}
               >
-                Split Diff
-              </button>
-              <button
-                onClick={() => setShowSafeGuides(!showSafeGuides)}
-                className={`p-1 rounded hover:bg-[#1f232e] transition-colors ${showSafeGuides ? 'text-blue-400' : 'text-slate-500'}`}
-                title="Toggle Safe Guides"
-              >
-                <Grid className="w-4 h-4" />
+                <Grid className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">{t('top.safeGuides')}</span>
               </button>
             </div>
           </div>
 
-          {/* Viewport Canvas Container */}
-          <div className="flex-1 flex items-center justify-center p-6 overflow-hidden relative">
+          {/* Zone 3A: Upper 16:9 Stage with Floating Frosted-Glass Apple Transport Capsule */}
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 pt-4 pb-14 overflow-hidden relative">
             <div
               data-testid="vac-canvas-ready"
-              className="relative aspect-video w-full max-w-4xl bg-black rounded border border-[#232733] shadow-2xl flex items-center justify-center overflow-hidden"
-              style={{ maxHeight: 'calc(100% - 20px)' }}
+              className="relative aspect-video w-full max-w-4xl bg-black rounded-xl shadow-2xl flex items-center justify-center overflow-hidden"
+              style={{
+                maxHeight: '100%',
+                border: '1px solid var(--vac-border-strong, rgba(255, 255, 255, 0.14))'
+              }}
             >
               {/* Safe Guides Overlay */}
               {showSafeGuides && (
                 <div className="absolute inset-0 pointer-events-none z-20">
-                  {/* Action Safe (90%) */}
                   <div className="absolute inset-[5%] border border-dashed border-blue-500/25" />
-                  {/* Title Safe (80%) */}
                   <div className="absolute inset-[10%] border border-dashed border-amber-500/25" />
-                  {/* Center Crosshair */}
                   <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/10" />
                   <div className="absolute top-1/2 left-0 right-0 h-px bg-white/10" />
                 </div>
@@ -1087,7 +1068,7 @@ export function App() {
                 fallback={
                   <div className="w-full h-full flex items-center justify-center bg-black/60 text-slate-400 font-mono text-xs">
                     <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping mr-2" />
-                    Mounting Dual Engine Viewport...
+                    {t('stage.loadingEngine')}
                   </div>
                 }
               >
@@ -1125,69 +1106,105 @@ export function App() {
                 />
               )}
             </div>
+
+            {/* Floating Frosted-Glass Apple Transport Capsule */}
+            <div
+              data-testid="vac-floating-transport"
+              className="vac-glass absolute bottom-3 left-1/2 -translate-x-1/2 h-9 px-2.5 rounded-full flex items-center gap-2 z-20 shadow-xl"
+            >
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleSeek(0)}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                  title={t('stage.jumpStart')}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSeek(Math.max(0, currentFrame - 1))}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                  title={t('stage.stepBack')}
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTogglePlay}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-white transition-all hover:brightness-110"
+                  style={{ backgroundColor: 'var(--vac-accent-blue, #0A84FF)' }}
+                  title={isPlaying ? t('stage.pause') : t('stage.play')}
+                >
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSeek(Math.min(totalFrames - 1, currentFrame + 1))}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+                  title={t('stage.stepForward')}
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="h-4 w-px bg-white/10" />
+
+              <div className="flex items-center gap-2 font-mono vac-tabular text-[11.5px] pr-1">
+                <span className="text-white font-semibold">{formatTimecode(currentFrame)}</span>
+                <span className="text-white/30">/</span>
+                <span className="text-white/55">{formatTimecode(totalFrames)}</span>
+                <span
+                  className="text-[10.5px] px-1.5 py-0.5 rounded-full font-semibold"
+                  style={{
+                    backgroundColor: 'var(--vac-accent-blue-soft, rgba(10, 132, 255, 0.16))',
+                    color: 'var(--vac-accent-blue, #0A84FF)'
+                  }}
+                >
+                  {currentFrame}f
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Viewport Transport Controls */}
-          <div className="h-12 border-t border-[#232733] bg-[#12141a] px-6 flex items-center justify-between shrink-0">
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => handleSeek(0)}
-                className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
-                title="Return to Start"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => handleSeek(Math.max(0, currentFrame - 1))}
-                className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
-                title="Step Back 1 Frame"
-              >
-                <SkipBack className="w-4 h-4" />
-              </button>
-              <button
-                onClick={handleTogglePlay}
-                className="p-2 rounded bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30"
-                title={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-              </button>
-              <button
-                onClick={() => handleSeek(Math.min(totalFrames - 1, currentFrame + 1))}
-                className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
-                title="Step Forward 1 Frame"
-              >
-                <SkipForward className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Timecode & Frame Counter */}
-            <div className="flex items-center space-x-3 font-mono text-sm bg-[#181b23] border border-[#232733] px-3 py-1 rounded">
-              <span className="text-white font-bold">{formatTimecode(currentFrame)}</span>
-              <span className="text-slate-600">/</span>
-              <span className="text-slate-400">{formatTimecode(totalFrames)}</span>
-              <span className="text-xs px-1.5 py-0.5 rounded bg-blue-950 text-blue-400 border border-blue-900">
-                {currentFrame}f
-              </span>
-            </div>
-
-            {/* Zoom Slider */}
-            <div className="flex items-center space-x-2 text-xs text-slate-400">
-              <span>Zoom</span>
-              <input
-                type="range"
-                min="50"
-                max="200"
-                value={timelineZoom}
-                onChange={(e) => setTimelineZoom(Number(e.target.value))}
-                className="w-20 accent-blue-500"
-              />
-              <span className="font-mono w-8">{timelineZoom}%</span>
-            </div>
-          </div>
+          {/* Zone 3B: Lower Five-Track Rigid Precision Timeline */}
+          <RigidTimeline
+            currentFrame={currentFrame}
+            totalFrames={totalFrames}
+            fps={fps}
+            isPlaying={isPlaying}
+            onPlayPause={handleTogglePlay}
+            onSeek={handleSeek}
+            audioClock={audioClockRef.current}
+            motionIR={motionIR}
+            onMutateSceneDuration={handleMutateSceneDuration}
+            onBlockedOpaqueEdit={handleBlockedOpaqueEdit}
+            hb12Warning={hb12Warning}
+            opaqueToastMessage={opaqueToastMessage}
+            astSyncStatus={astSyncStatus}
+            locale={locale}
+          />
         </main>
 
-        {/* Right Panel: Live Anti-Slop HUD & Verification Gate */}
-        <AntiSlopHudPanel
+        {/* Zone 4: Right Inspector & Anti-Slop HUD Drawer (320px) */}
+        <RightInspectorDrawer
+          activeTab={rightTab}
+          onChangeTab={setRightTab}
+          collapsed={!rightDrawerOpen}
+          onToggleCollapse={() => setRightDrawerOpen((prev) => !prev)}
+          locale={locale}
+          motionIR={motionIR}
+          selectedSceneId={selectedSceneId}
+          onSelectScene={(sceneId) => {
+            setSelectedSceneId(sceneId);
+            const targetScene = motionIR.tracks.scenes.find((s) => s.id === sceneId);
+            if (targetScene) {
+              handleSeek(targetScene.startFrame);
+            }
+          }}
+          currentFrame={currentFrame}
+          fps={fps}
+          resolution={{ width: 1920, height: 1080 }}
           hudSnapshot={hudSnapshot}
           hb17={hb17}
           hb12={hb12}
@@ -1196,25 +1213,25 @@ export function App() {
           dampingSuggestion={dampingSuggestion}
           springParams={springParams}
           onApplyDampingFix={applyDampingFix}
+          onChangeSpringParams={handleChangeSpringParams}
           earshotMetrics={earshotMetrics}
         />
       </div>
 
-      {/* Bottom Dock: Five-Track Rigid Precision Timeline */}
-      <RigidTimeline
-        currentFrame={currentFrame}
-        totalFrames={totalFrames}
-        fps={fps}
-        isPlaying={isPlaying}
-        onPlayPause={handleTogglePlay}
-        onSeek={handleSeek}
-        audioClock={audioClockRef.current}
-        motionIR={motionIR}
-        onMutateSceneDuration={handleMutateSceneDuration}
-        onBlockedOpaqueEdit={handleBlockedOpaqueEdit}
-        hb12Warning={hb12Warning}
-        opaqueToastMessage={opaqueToastMessage}
-        astSyncStatus={astSyncStatus}
+      {/* Export Pre-Flight Gate Modal */}
+      <ExportPreflightModal
+        isOpen={preflightModalOpen}
+        onClose={() => setPreflightModalOpen(false)}
+        onRerunPreflight={handleRerunPreflight}
+        isRunning={isRendering}
+        preflightResult={preflightResult}
+        hb17={hb17}
+        hb12={hb12}
+        hb18={hb18}
+        earshotMetrics={earshotMetrics}
+        dampingSuggestion={dampingSuggestion}
+        onApplyDampingFix={handlePreflightDampingFix}
+        locale={locale}
       />
 
       {/* M1.3 Real MP4 Reference Decoder & Optical Diff Canvas (TC-SYNC-02 / TC-SYNC-03) */}
@@ -1227,13 +1244,13 @@ export function App() {
         preload="auto"
         style={{
           position: 'fixed',
-          width: 160,
-          height: 90,
-          opacity: 1,
-          zIndex: 30,
+          width: 16,
+          height: 16,
+          opacity: 0.001,
+          zIndex: 0,
           pointerEvents: 'none',
-          right: 12,
-          bottom: 12
+          left: 0,
+          bottom: 0
         }}
       />
       <canvas

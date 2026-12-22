@@ -17,12 +17,14 @@ interface FragmentsTrackProps {
   fragments: FragmentTrackItem[];
   totalFrames: number;
   zoom?: number;
+  hideInlineLabel?: boolean;
 }
 
 export const FragmentsTrack: React.FC<FragmentsTrackProps> = React.memo(({
   fragments,
   totalFrames = 900,
-  zoom: _zoom
+  zoom: _zoom,
+  hideInlineLabel = false
 }) => {
   return (
     <div
@@ -30,12 +32,14 @@ export const FragmentsTrack: React.FC<FragmentsTrackProps> = React.memo(({
       className="relative h-8 bg-[#0a0b0e] border-b border-[#232733] select-none overflow-hidden flex items-center px-1 font-mono text-[9px]"
     >
       {/* Track Label */}
-      <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f]">
-        Track 3: Fragments
-      </div>
+      {!hideInlineLabel && (
+        <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f]">
+          Track 3: Fragments
+        </div>
+      )}
 
       {/* Render Fragment Blocks and Breathing Periods */}
-      <div className="w-full h-5 relative mt-1">
+      <div className={`w-full h-5 relative ${hideInlineLabel ? '' : 'mt-1'}`}>
         {fragments.map((frag, idx) => {
           const leftPercent = (frag.startFrame / totalFrames) * 100;
           const widthPercent = (frag.holdFrames / totalFrames) * 100;

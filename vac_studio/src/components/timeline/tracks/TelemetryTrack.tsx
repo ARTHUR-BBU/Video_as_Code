@@ -21,6 +21,7 @@ interface TelemetryTrackProps {
   isDropping?: boolean;
   audioDriftMs?: number;
   astSyncStatus?: 'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED';
+  hideInlineLabel?: boolean;
 }
 
 export const TelemetryTrack: React.FC<TelemetryTrackProps> = React.memo(({
@@ -29,7 +30,8 @@ export const TelemetryTrack: React.FC<TelemetryTrackProps> = React.memo(({
   currentFps = 60.0,
   isDropping = false,
   audioDriftMs = 0.15,
-  astSyncStatus = 'CLEAN'
+  astSyncStatus = 'CLEAN',
+  hideInlineLabel = false
 }) => {
   return (
     <div
@@ -37,17 +39,19 @@ export const TelemetryTrack: React.FC<TelemetryTrackProps> = React.memo(({
       className="relative h-8 bg-[#08090d] border-b border-[#232733] select-none overflow-hidden flex items-center px-1 font-mono text-[9px]"
     >
       {/* Track Label */}
-      <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f] flex items-center space-x-1">
-        <span
-          className={`w-1.5 h-1.5 rounded-full ${
-            isDropping ? 'bg-rose-500 animate-ping' : 'bg-cyan-400'
-          }`}
-        />
-        <span>Track 5: Telemetry</span>
-      </div>
+      {!hideInlineLabel && (
+        <div className="absolute left-1 top-1 z-10 px-1 py-0.5 rounded bg-[#171922] text-[#8e98ac] text-[8px] font-bold tracking-wider uppercase border border-[#272d3f] flex items-center space-x-1">
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              isDropping ? 'bg-rose-500 animate-ping' : 'bg-cyan-400'
+            }`}
+          />
+          <span>Track 5: Telemetry</span>
+        </div>
+      )}
 
       {/* Live Telemetry Status Strip */}
-      <div className="ml-24 flex items-center space-x-3 text-[8px] z-10">
+      <div className={`${hideInlineLabel ? 'ml-2' : 'ml-24'} flex items-center space-x-3 text-[8px] z-10`}>
         <div className="flex items-center space-x-1 px-1.5 py-0.5 rounded bg-[#12141c] border border-cyan-800/40 text-cyan-300">
           <span>FPS:</span>
           <span className="font-bold">{currentFps.toFixed(1)}</span>
