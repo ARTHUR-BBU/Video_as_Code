@@ -64,7 +64,7 @@ const SESSION_API_KEY_STORAGE = 'vac_studio.ai_director.gemini_api_key';
 
 const COPY = {
   zh: {
-    title: 'AI 导演 Copilot',
+    title: 'Antigravity AI 导演',
     modeLocal: '离线 AST 引擎',
     modeGemini: 'Gemini API 增强',
     apiKeyToggleTooltip: '配置可选 Gemini API Key（仅存 sessionStorage）',
@@ -117,7 +117,7 @@ const COPY = {
     assistantRole: 'AI 导演',
   },
   en: {
-    title: 'AI Director Copilot',
+    title: 'Antigravity AI Director',
     modeLocal: 'Local AST',
     modeGemini: 'Gemini API Enhanced',
     apiKeyToggleTooltip: 'Configure optional Gemini API Key (sessionStorage only)',
@@ -674,6 +674,7 @@ export const AiDirectorPanel: React.FC<AiDirectorPanelProps> = ({
                   {/* OPAQUE_USER_CODE Guard Warnings */}
                   {hasOpaqueWarning && (
                     <div
+                      data-testid="ai-opaque-guard-banner"
                       style={{
                         backgroundColor:
                           'var(--vac-accent-amber-soft, rgba(255, 214, 10, 0.14))',

@@ -17,12 +17,18 @@ import { TopCommandBar } from './components/shell/TopCommandBar';
 import {
   LeftActivityDrawer,
   type LeftRailTab,
-  type ArmoryTemplateCard
+  type ArmoryTemplateCard,
+  type WorkspaceProjectOption
 } from './components/shell/LeftActivityDrawer';
 import {
   RightInspectorDrawer,
   type InspectorTabId
 } from './components/shell/RightInspectorDrawer';
+import type { LiveCodeAstStatus } from './components/inspector/LiveCodeEditorPanel';
+import type {
+  AiDirectorUiPatch,
+  AiDirectorUiResponse
+} from './components/inspector/AiDirectorPanel';
 import {
   ExportPreflightModal,
   type PreflightResultSummary
@@ -143,6 +149,20 @@ export function App() {
   const [astSyncStatus, setAstSyncStatus] = useState<'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED'>('CLEAN');
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState(false);
+
+  // M6 Real Disk Workspace, Bidirectional Code Editor & AI Director State
+  const [projects, setProjects] = useState<WorkspaceProjectOption[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const activeProjectIdRef = useRef<string | null>(null);
+  const [sourceCode, setSourceCode] = useState<string | null>(null);
+  const [sourceFilePath, setSourceFilePath] = useState<string | undefined>(undefined);
+  const [codeAstStatus, setCodeAstStatus] = useState<LiveCodeAstStatus>('CLEAN');
+  const [codeSyntaxError, setCodeSyntaxError] = useState<string | null>(null);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
   const opaqueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsNotificationUnsubRef = useRef<(() => void) | null>(null);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
@@ -507,6 +527,418 @@ export function App() {
     [showOpaqueToast]
   );
 
+  const applyWorkspaceMotionIR = useCallback(
+    (incomingIR: any, projectMeta?: { id?: string; name?: string; fps?: number }) => {
+      if (!incomingIR) return;
+      const rawScenes: any[] = Array.isArray(incomingIR?.tracks?.scenes)
+        ? incomingIR.tracks.scenes
+        : Array.isArray(incomingIR?.scenes)
+          ? incomingIR.scenes
+          : [];
+      if (rawScenes.length === 0) return;
+
+      const normalizedScenes = rawScenes.map((s: any) => {
+        const isOpaque = s.ownership === 'OPAQUE_USER_CODE' || s.isReadOnly === true || s.durationFrames < 0;
+        return {
+          ...s,
+          name: s.name || s.id,
+          durationFrames: typeof s.durationFrames === 'number' && s.durationFrames > 0 ? s.durationFrames : 180,
+          ownership: isOpaque ? ('OPAQUE_USER_CODE' as const) : ('MANAGED_DECLARATIVE' as const),
+          isReadOnly: isOpaque,
+          durationEditable: !isOpaque
+        };
+      });
+
+      const computedTotal = normalizedScenes.reduce(
+        (acc, s) => Math.max(acc, (s.startFrame || 0) + Math.max(1, s.durationFrames || 0)),
+        0
+      );
+      const nextTotal =
+        typeof incomingIR?.meta?.totalDurationFrames === 'number' && incomingIR.meta.totalDurationFrames > 0
+          ? incomingIR.meta.totalDurationFrames
+          : computedTotal > 0
+            ? computedTotal
+            : 900;
+      const nextFps =
+        typeof projectMeta?.fps === 'number' && projectMeta.fps > 0
+          ? projectMeta.fps
+          : typeof incomingIR?.meta?.fps === 'number' && incomingIR.meta.fps > 0
+            ? incomingIR.meta.fps
+            : 60;
+
+      const targetEngine = activeEngineRef.current;
+      setMotionIRByEngine((prevMap) => {
+        const prev = prevMap[targetEngine];
+        return {
+          ...prevMap,
+          [targetEngine]: {
+            ...prev,
+            meta: {
+              ...prev.meta,
+              projectId: projectMeta?.id ?? incomingIR?.meta?.projectId ?? prev.meta.projectId,
+              compositionName: projectMeta?.name ?? incomingIR?.meta?.compositionName ?? prev.meta.compositionName,
+              fps: nextFps,
+              totalDurationFrames: nextTotal
+            },
+            tracks: {
+              ...prev.tracks,
+              scenes: normalizedScenes,
+              fragments:
+                Array.isArray(incomingIR?.tracks?.fragments) && incomingIR.tracks.fragments.length > 0
+                  ? incomingIR.tracks.fragments
+                  : prev.tracks.fragments,
+              audioCues:
+                Array.isArray(incomingIR?.tracks?.audioCues) && incomingIR.tracks.audioCues.length > 0
+                  ? incomingIR.tracks.audioCues
+                  : prev.tracks.audioCues
+            }
+          }
+        };
+      });
+
+      totalFramesRef.current = nextTotal;
+      setTotalFrames(nextTotal);
+      setFps(nextFps);
+      audioClockRef.current?.setTotalFrames(nextTotal);
+      audioClockRef.current?.setFps(nextFps);
+    },
+    []
+  );
+
+  const handleSelectProject = useCallback(
+    async (projectId: string) => {
+      if (projectId === '__builtin__') {
+        activeProjectIdRef.current = null;
+        setActiveProjectId(null);
+        setSourceCode(null);
+        setSourceFilePath(undefined);
+        setCodeAstStatus('CLEAN');
+        setCodeSyntaxError(null);
+        const defaults = createInitialEngineMotionIRMap();
+        const targetEngine = activeEngineRef.current;
+        setMotionIRByEngine((prevMap) => ({
+          ...prevMap,
+          [targetEngine]: defaults[targetEngine]
+        }));
+        const nextTotal = defaults[targetEngine].meta.totalDurationFrames;
+        totalFramesRef.current = nextTotal;
+        setTotalFrames(nextTotal);
+        audioClockRef.current?.setTotalFrames(nextTotal);
+        return;
+      }
+
+      const client = rpcClientRef.current;
+      if (!client || client.getState() !== 'CONNECTED') return;
+
+      setAstSyncStatus('SYNCING');
+      try {
+        const res: any = await client.call('project.open', { projectId });
+        if (res?.ok && res?.project) {
+          activeProjectIdRef.current = res.project.id;
+          setActiveProjectId(res.project.id);
+          setSourceCode(typeof res.sourceCode === 'string' ? res.sourceCode : '');
+          setSourceFilePath(res.project.entryFile || 'src/Video.tsx');
+          setCodeAstStatus('CLEAN');
+          setCodeSyntaxError(null);
+          setAstSyncStatus('CLEAN');
+          applyWorkspaceMotionIR(res.motionIR, res.project);
+        }
+      } catch (err: any) {
+        console.warn('[VAC-WORKSPACE] project.open failed:', err?.message ?? err);
+        setAstSyncStatus('DIRTY');
+      }
+    },
+    [applyWorkspaceMotionIR]
+  );
+
+  const handleCreateProject = useCallback(async () => {
+    const client = rpcClientRef.current;
+    if (!client || client.getState() !== 'CONNECTED' || isCreatingProject) return;
+
+    setIsCreatingProject(true);
+    try {
+      const nextIndex = projects.length + 1;
+      const createRes: any = await client.call('project.create', {
+        name: `Studio Project ${nextIndex}`
+      });
+      if (createRes?.ok && createRes?.project?.id) {
+        const listRes: any = await client.call('project.list', {});
+        if (listRes?.ok && Array.isArray(listRes.projects)) {
+          setProjects(listRes.projects);
+        }
+        await handleSelectProject(createRes.project.id);
+      }
+    } catch (err: any) {
+      console.warn('[VAC-WORKSPACE] project.create failed:', err?.message ?? err);
+    } finally {
+      setIsCreatingProject(false);
+    }
+  }, [isCreatingProject, projects.length, handleSelectProject]);
+
+  const handleChangeSourceDraft = useCallback(
+    (draft: string) => {
+      if (codeSyntaxError) {
+        setCodeSyntaxError(null);
+      }
+      if (sourceCode !== null && draft === sourceCode) {
+        setCodeAstStatus('CLEAN');
+        setAstSyncStatus('CLEAN');
+      } else {
+        setCodeAstStatus('DIRTY');
+      }
+    },
+    [codeSyntaxError, sourceCode]
+  );
+
+  const handleSaveSource = useCallback(
+    async (nextSource: string): Promise<{ ok: boolean; error?: string }> => {
+      const client = rpcClientRef.current;
+      const targetProjectId = activeProjectIdRef.current ?? projects[0]?.id ?? null;
+      if (!client || client.getState() !== 'CONNECTED' || !targetProjectId) {
+        return {
+          ok: false,
+          error: locale === 'zh' ? '请先在左侧选择或新建一个磁盘工程' : 'Select or create a disk project first'
+        };
+      }
+
+      setCodeAstStatus('SAVING');
+      setAstSyncStatus('SYNCING');
+      try {
+        const res: any = await client.call('project.writeSource', {
+          projectId: targetProjectId,
+          sourceCode: nextSource
+        });
+        if (res?.ok === true) {
+          setSourceCode(typeof res.sourceCode === 'string' ? res.sourceCode : nextSource);
+          if (typeof res.filePath === 'string') {
+            setSourceFilePath(res.filePath);
+          }
+          setCodeAstStatus('CLEAN');
+          setCodeSyntaxError(null);
+          setAstSyncStatus('CLEAN');
+          applyWorkspaceMotionIR(res.motionIR);
+          return { ok: true };
+        }
+
+        const diags = Array.isArray(res?.diagnostics) ? res.diagnostics : [];
+        const formattedError =
+          diags.length > 0
+            ? diags.map((d: any) => `L${d.line}:${d.column} ${d.message}`).join('\n')
+            : res?.error || 'SYNTAX_ERROR';
+        setCodeAstStatus('SYNTAX_ERROR');
+        setCodeSyntaxError(formattedError);
+        setAstSyncStatus('DIRTY');
+        return { ok: false, error: formattedError };
+      } catch (err: any) {
+        const msg = err?.message ?? 'WRITE_SOURCE_FAILED';
+        setCodeAstStatus('SYNTAX_ERROR');
+        setCodeSyntaxError(msg);
+        setAstSyncStatus('DIRTY');
+        return { ok: false, error: msg };
+      }
+    },
+    [projects, locale, applyWorkspaceMotionIR]
+  );
+
+  const handleSendAiPrompt = useCallback(
+    async (
+      prompt: string,
+      options: { apiKey?: string; mode: 'local' | 'gemini' }
+    ): Promise<AiDirectorUiResponse> => {
+      const client = rpcClientRef.current;
+      if (!client || client.getState() !== 'CONNECTED') {
+        return {
+          ok: false,
+          reply: locale === 'zh' ? '守护进程未连接，无法执行 AI 导演指令。' : 'Daemon offline; AI Director unavailable.',
+          mode: 'local',
+          patches: []
+        };
+      }
+
+      const currentIR = motionIRByEngine[activeEngineRef.current];
+      const res: any = await client.call('ai.prompt', {
+        prompt,
+        mode: options.mode,
+        apiKey: options.apiKey,
+        context: {
+          projectId: activeProjectIdRef.current ?? currentIR.meta.projectId,
+          activeSceneId: selectedSceneId ?? undefined,
+          currentFrame: currentFrameRef.current,
+          spring: {
+            damping: springParams.damping,
+            stiffness: springParams.stiffness,
+            mass: springParams.mass
+          },
+          gateHealth: {
+            status: exportLocked ? 'BLOCKER' : hb12.violated ? 'WARNING' : 'PASS',
+            hb12: hb12.violated ? 'WARNING' : 'PASS',
+            hb17: hb17.violated ? 'BLOCKER' : 'PASS',
+            hb18: hb18.violated ? 'BLOCKER' : 'PASS',
+            hb19: earshotMetrics?.hb19Violated ? 'BLOCKER' : 'PASS'
+          },
+          motionIR: {
+            fps,
+            totalDurationFrames: currentIR.meta.totalDurationFrames,
+            meta: currentIR.meta,
+            scenes: currentIR.tracks.scenes.map((s) => ({
+              id: s.id,
+              name: s.name,
+              sourceFile: s.sourceFile,
+              startFrame: s.startFrame,
+              durationFrames: s.durationFrames,
+              ownership: s.ownership,
+              isReadOnly: s.isReadOnly,
+              durationEditable: s.durationEditable
+            })),
+            tracks: {
+              scenes: currentIR.tracks.scenes,
+              audioCues: currentIR.tracks.audioCues
+            }
+          }
+        }
+      });
+
+      const replyText =
+        locale === 'zh'
+          ? (res?.replyZh || res?.replyEn || '已完成分析。')
+          : (res?.replyEn || res?.replyZh || 'Analysis complete.');
+
+      const patches: AiDirectorUiPatch[] = [];
+      if (res?.patch && res.patch.type && res.patch.type !== 'INFO_ONLY' && !res?.blockedByOpaqueGuard) {
+        const patchType = res.patch.type as string;
+        const title =
+          patchType === 'SCENE_DURATION_PATCH'
+            ? locale === 'zh'
+              ? `调整分镜 ${res.patch.sceneId} -> ${res.patch.newDurationFrames} 帧`
+              : `Update ${res.patch.sceneId} -> ${res.patch.newDurationFrames}f`
+            : patchType === 'SPRING_PARAMS_PATCH'
+              ? locale === 'zh'
+                ? `临界阻尼修复 (c=${res.patch.damping})`
+                : `Critical Damping Fix (c=${res.patch.damping})`
+              : locale === 'zh'
+                ? `添加 Earshot J-Cut (${res.patch.leadMs}ms)`
+                : `Add Earshot J-Cut (${res.patch.leadMs}ms)`;
+
+        patches.push({
+          id: `ai-patch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title,
+          targetFile: res.patch.sourceFile || sourceFilePath,
+          diffPreview: res.diffPreview || JSON.stringify(res.patch, null, 2),
+          payload: res.patch
+        });
+      }
+
+      return {
+        ok: Boolean(res?.ok),
+        reply: replyText,
+        mode: res?.modeUsed === 'gemini' ? 'gemini' : 'local',
+        warnings: res?.fallbackReason ? [String(res.fallbackReason)] : [],
+        opaqueGuardTriggered: Boolean(res?.blockedByOpaqueGuard),
+        patches
+      };
+    },
+    [
+      locale,
+      motionIRByEngine,
+      selectedSceneId,
+      springParams,
+      exportLocked,
+      hb12.violated,
+      hb17.violated,
+      hb18.violated,
+      earshotMetrics?.hb19Violated,
+      fps,
+      sourceFilePath
+    ]
+  );
+
+  const handleApplyAiPatch = useCallback(
+    async (patch: AiDirectorUiPatch): Promise<{ ok: boolean; message?: string }> => {
+      const action = patch.payload as any;
+      if (!action || typeof action.type !== 'string') {
+        return { ok: false, message: 'INVALID_PATCH_PAYLOAD' };
+      }
+
+      if (action.type === 'SCENE_DURATION_PATCH') {
+        const client = rpcClientRef.current;
+        const targetProjectId = activeProjectIdRef.current;
+        if (client && client.getState() === 'CONNECTED' && targetProjectId) {
+          setAstSyncStatus('SYNCING');
+          const res: any = await client.call('project.mutateSceneDuration', {
+            projectId: targetProjectId,
+            sceneId: action.sceneId,
+            newDurationFrames: action.newDurationFrames
+          });
+          if (!res?.ok || res?.blocked) {
+            const reason = res?.reason || 'OPAQUE_USER_CODE';
+            handleBlockedOpaqueEdit(action.sceneId, reason);
+            return { ok: false, message: reason };
+          }
+          setSourceCode(typeof res.sourceCode === 'string' ? res.sourceCode : sourceCode);
+          applyWorkspaceMotionIR(res.motionIR);
+          setCodeAstStatus('CLEAN');
+          setCodeSyntaxError(null);
+          setAstSyncStatus('CLEAN');
+          return {
+            ok: true,
+            message: `${action.sceneId} -> ${action.newDurationFrames}f`
+          };
+        }
+
+        // Local fallback when no disk project is open
+        handleMutateSceneDuration(action.sceneId, action.newDurationFrames);
+        return {
+          ok: true,
+          message: `${action.sceneId} -> ${action.newDurationFrames}f`
+        };
+      }
+
+      if (action.type === 'SPRING_PARAMS_PATCH') {
+        setSpringParams((prev) => ({
+          ...prev,
+          damping: typeof action.damping === 'number' ? action.damping : prev.damping,
+          stiffness: typeof action.stiffness === 'number' ? action.stiffness : prev.stiffness,
+          mass: typeof action.mass === 'number' ? action.mass : prev.mass
+        }));
+        return {
+          ok: true,
+          message: `c=${action.damping}, k=${action.stiffness}, m=${action.mass}`
+        };
+      }
+
+      if (action.type === 'AUDIO_CUE_PATCH') {
+        const targetEngine = activeEngineRef.current;
+        setMotionIRByEngine((prevMap) => {
+          const prev = prevMap[targetEngine];
+          const nextCue = {
+            id: `cue-jcut-${action.cueFrame}`,
+            soundId: action.soundId || 'earshot_jcut_whoosh',
+            triggerFrame: typeof action.cueFrame === 'number' ? action.cueFrame : 0,
+            offsetMs: typeof action.leadMs === 'number' ? action.leadMs : -33,
+            bedDb: typeof action.duckingDb === 'number' ? action.duckingDb : -9
+          };
+          return {
+            ...prevMap,
+            [targetEngine]: {
+              ...prev,
+              tracks: {
+                ...prev.tracks,
+                audioCues: [...prev.tracks.audioCues, nextCue]
+              }
+            }
+          };
+        });
+        return {
+          ok: true,
+          message: `J-Cut ${action.leadMs}ms @ F${action.cueFrame}`
+        };
+      }
+
+      return { ok: true };
+    },
+    [applyWorkspaceMotionIR, handleBlockedOpaqueEdit, setSpringParams, sourceCode]
+  );
+
   const handleMutateSceneDuration = useCallback(
     (sceneId: string, newDurationFrames: number) => {
       const clampedDuration = Math.max(1, Math.round(newDurationFrames));
@@ -545,6 +977,40 @@ export function App() {
       }
 
       setAstSyncStatus('SYNCING');
+      const currentProjectId = activeProjectIdRef.current;
+      if (currentProjectId) {
+        client
+          .call('project.mutateSceneDuration', {
+            projectId: currentProjectId,
+            sceneId,
+            newDurationFrames: clampedDuration
+          })
+          .then((res: any) => {
+            if (res?.blocked || res?.code === 'ERR_OPAQUE_USER_CODE') {
+              handleBlockedOpaqueEdit(
+                sceneId,
+                res?.reason || 'OPAQUE_USER_CODE: Read-only imperative scene cannot be mutated'
+              );
+              return;
+            }
+            if (res?.ok) {
+              if (typeof res.sourceCode === 'string') {
+                setSourceCode(res.sourceCode);
+              }
+              applyWorkspaceMotionIR(res.motionIR);
+              setCodeAstStatus('CLEAN');
+              setCodeSyntaxError(null);
+              setAstSyncStatus('CLEAN');
+            } else {
+              setAstSyncStatus('DIRTY');
+            }
+          })
+          .catch(() => {
+            setAstSyncStatus('DIRTY');
+          });
+        return;
+      }
+
       client
         .call('timeline.mutateSceneDuration', {
           sceneId,
@@ -569,7 +1035,7 @@ export function App() {
           setAstSyncStatus('DIRTY');
         });
     },
-    [handleBlockedOpaqueEdit]
+    [handleBlockedOpaqueEdit, applyWorkspaceMotionIR]
   );
 
   const runPreflightRpc = useCallback(
@@ -1047,9 +1513,29 @@ export function App() {
             });
             setAstSyncStatus('CLEAN');
           }
+          if (activeProjectIdRef.current && rpcClientRef.current?.getState() === 'CONNECTED') {
+            rpcClientRef.current
+              .call('project.readSource', { projectId: activeProjectIdRef.current })
+              .then((srcRes: any) => {
+                if (srcRes?.ok && typeof srcRes.sourceCode === 'string') {
+                  setSourceCode(srcRes.sourceCode);
+                  setCodeAstStatus('CLEAN');
+                  setCodeSyntaxError(null);
+                }
+              })
+              .catch(() => {});
+          }
         }
       });
       await client.connect();
+      try {
+        const listRes: any = await client.call('project.list', {});
+        if (listRes?.ok && Array.isArray(listRes.projects)) {
+          setProjects(listRes.projects);
+        }
+      } catch {
+        // Non-fatal if workspace listing unavailable
+      }
     } catch (err: any) {
       console.warn('[VAC-SPA] Daemon discovery failed:', err);
       setProbeError(err.message || 'DISCOVERY_FAILED');
@@ -1166,6 +1652,11 @@ export function App() {
           fps={fps}
           astSyncStatus={astSyncStatus}
           projectName={motionIR.meta.projectId}
+          projects={projects}
+          activeProjectId={activeProjectId}
+          onSelectProject={(pid) => void handleSelectProject(pid)}
+          onCreateProject={() => void handleCreateProject()}
+          isCreatingProject={isCreatingProject}
           templates={templateResults}
           templateTotal={templateTotal}
           templateQuery={templateQuery}
@@ -1468,6 +1959,14 @@ export function App() {
           onApplyDampingFix={applyDampingFix}
           onChangeSpringParams={handleChangeSpringParams}
           earshotMetrics={earshotMetrics}
+          sourceCode={sourceCode}
+          sourceFilePath={sourceFilePath}
+          codeAstStatus={codeAstStatus}
+          codeSyntaxError={codeSyntaxError}
+          onSaveSource={handleSaveSource}
+          onChangeSourceDraft={handleChangeSourceDraft}
+          onSendAiPrompt={handleSendAiPrompt}
+          onApplyAiPatch={handleApplyAiPatch}
         />
       </div>
 

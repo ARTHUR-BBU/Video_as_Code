@@ -4,10 +4,17 @@ import {
   Layers,
   Sparkles,
   Code2,
-  CheckCircle2,
-  AlertTriangle,
 } from '../icons';
 import { AntiSlopHudPanel, type StudioLocale } from '../hud/AntiSlopHudPanel';
+import {
+  LiveCodeEditorPanel,
+  type LiveCodeAstStatus,
+} from '../inspector/LiveCodeEditorPanel';
+import {
+  AiDirectorPanel,
+  type AiDirectorUiPatch,
+  type AiDirectorUiResponse,
+} from '../inspector/AiDirectorPanel';
 import type {
   HB12FrameFullnessResult,
   HB17EvaluationResult,
@@ -49,6 +56,20 @@ export interface RightInspectorDrawerProps {
   onApplyDampingFix: () => void;
   onChangeSpringParams?: (next: Partial<SpringTelemetryParams>) => void;
   earshotMetrics?: EarshotTelemetryMetrics;
+  /** M6 Live Code Editor & AI Director Copilot props. */
+  sourceCode?: string | null;
+  sourceFilePath?: string;
+  codeAstStatus?: LiveCodeAstStatus;
+  codeSyntaxError?: string | null;
+  onSaveSource?: (nextSource: string) => Promise<{ ok: boolean; error?: string }> | void;
+  onChangeSourceDraft?: (draft: string) => void;
+  onSendAiPrompt?: (
+    prompt: string,
+    options: { apiKey?: string; mode: 'local' | 'gemini' }
+  ) => Promise<AiDirectorUiResponse>;
+  onApplyAiPatch?: (
+    patch: AiDirectorUiPatch
+  ) => Promise<{ ok: boolean; message?: string }> | void;
   className?: string;
 }
 
@@ -211,54 +232,6 @@ function buildLiveTsxPreview(
   return lines.join('\n');
 }
 
-function highlightCodeLine(line: string): React.ReactNode {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('//') || trimmed.startsWith('{/*')) {
-    return <span className="text-white/35 italic">{line}</span>;
-  }
-
-  const tokens = line.split(
-    /(\b(?:import|from|export|const|return)\b|"[^"]*"|'[^']*'|\b\d+(?:\.\d+)?\b|<\/?[A-Z][A-Za-z0-9]*)/g
-  );
-
-  return tokens.map((tok, i) => {
-    if (!tok) return null;
-    if (/^(import|from|export|const|return)$/.test(tok)) {
-      return (
-        <span key={i} style={{ color: '#FF7AB2' }}>
-          {tok}
-        </span>
-      );
-    }
-    if (/^["'].*["']$/.test(tok)) {
-      return (
-        <span key={i} style={{ color: '#30D158' }}>
-          {tok}
-        </span>
-      );
-    }
-    if (/^\d+(?:\.\d+)?$/.test(tok)) {
-      return (
-        <span key={i} style={{ color: '#FFD60A' }}>
-          {tok}
-        </span>
-      );
-    }
-    if (/^<\/?[A-Z]/.test(tok)) {
-      return (
-        <span key={i} style={{ color: '#64D2FF' }}>
-          {tok}
-        </span>
-      );
-    }
-    return (
-      <span key={i} className="text-white/85">
-        {tok}
-      </span>
-    );
-  });
-}
-
 export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
   activeTab: controlledTab,
   onChangeTab,
@@ -281,14 +254,19 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
   onApplyDampingFix,
   onChangeSpringParams,
   earshotMetrics,
+  sourceCode,
+  sourceFilePath,
+  codeAstStatus = 'CLEAN',
+  codeSyntaxError = null,
+  onSaveSource,
+  onChangeSourceDraft,
+  onSendAiPrompt,
+  onApplyAiPatch,
   className = '',
 }) => {
   const t = COPY[locale];
   const [internalTab, setInternalTab] = useState<InspectorTabId>('hud');
   const [internalSceneId, setInternalSceneId] = useState<string | null>(null);
-  const [codeFormat, setCodeFormat] = useState<'tsx' | 'ir'>('tsx');
-  const [copiedCode, setCopiedCode] = useState(false);
-  const [aiStatusNote, setAiStatusNote] = useState<string | null>(null);
 
   const activeTab = controlledTab ?? internalTab;
   const effectiveFps = fps ?? motionIR.meta.fps ?? 60;
@@ -322,43 +300,24 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
   };
 
   const liveCodeText = useMemo(() => {
-    if (codeFormat === 'ir') {
-      return JSON.stringify(
-        {
-          version: motionIR.version,
-          meta: motionIR.meta,
-          springParams: {
-            damping: springParams.damping,
-            stiffness: springParams.stiffness,
-            mass: springParams.mass,
-          },
-          scenes: motionIR.tracks.scenes.map((s) => ({
-            id: s.id,
-            name: s.name,
-            startFrame: s.startFrame,
-            durationFrames: s.durationFrames,
-            ownership: isSceneOpaque(s) ? 'OPAQUE_USER_CODE' : 'MANAGED_DECLARATIVE',
-          })),
-        },
-        null,
-        2
-      );
-    }
     return buildLiveTsxPreview(motionIR, springParams, effectiveFps, resolution);
-  }, [codeFormat, motionIR, springParams, effectiveFps, resolution]);
+  }, [motionIR, springParams, effectiveFps, resolution]);
 
-  const handleCopyCode = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(liveCodeText).catch(() => undefined);
-    }
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1500);
-  };
+  const fallbackSendAiPrompt = async (): Promise<AiDirectorUiResponse> => ({
+    ok: false,
+    reply: locale === 'zh' ? '守护进程未连接，无法执行 AI 导演指令。' : 'Daemon offline; AI Director unavailable.',
+    mode: 'local',
+    patches: [],
+  });
 
-  const handleAiFixDamping = () => {
-    onApplyDampingFix();
-    setAiStatusNote(t.aiAppliedNotice(dampingSuggestion));
-  };
+  const fallbackApplyAiPatch = async (): Promise<{ ok: boolean; message?: string }> => ({
+    ok: false,
+    message: locale === 'zh' ? '未绑定补丁执行器' : 'No patch applier bound',
+  });
+
+  const fallbackSaveSource = async (): Promise<{ ok: boolean; error?: string }> => ({
+    ok: true,
+  });
 
   const blockerCount = (hb17.violated ? 1 : 0) + (hb18.violated ? 1 : 0);
 
@@ -711,215 +670,27 @@ export const RightInspectorDrawer: React.FC<RightInspectorDrawerProps> = ({
         )}
 
         {activeTab === 'ai' && (
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-            {/* Antigravity AI Director Header Card */}
-            <div
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(10, 132, 255, 0.14) 0%, rgba(100, 210, 255, 0.05) 100%)',
-                borderColor: 'rgba(10, 132, 255, 0.30)',
-              }}
-              className="p-3 rounded-xl border space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 shrink-0" style={{ color: '#0A84FF' }} />
-                  <span className="text-[12px] font-semibold text-white/95">
-                    {t.aiTitle}
-                  </span>
-                </div>
-                <span
-                  style={{
-                    backgroundColor: 'rgba(10, 132, 255, 0.20)',
-                    color: '#64D2FF',
-                    borderColor: 'rgba(100, 210, 255, 0.35)',
-                  }}
-                  className="text-[10px] font-mono px-2 py-0.5 rounded-full border"
-                >
-                  {t.aiBadge}
-                </span>
-              </div>
-              <p className="text-[11px] text-white/65 leading-relaxed">{t.aiLead}</p>
-
-              {/* Live Gate Context Pill */}
-              <div
-                style={insetStyle}
-                className="p-2 rounded-lg border flex items-start gap-2 text-[10px] leading-snug"
-              >
-                {exportLocked ? (
-                  <AlertTriangle
-                    className="w-3.5 h-3.5 shrink-0 mt-0.5"
-                    style={{ color: '#FF453A' }}
-                  />
-                ) : (
-                  <CheckCircle2
-                    className="w-3.5 h-3.5 shrink-0 mt-0.5"
-                    style={{ color: '#30D158' }}
-                  />
-                )}
-                <span className="text-white/80">
-                  {exportLocked ? t.aiGateBlocked : t.aiGateHealthy}
-                </span>
-              </div>
-            </div>
-
-            {/* Quick Action Chips */}
-            <div className="space-y-2">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
-                {t.aiQuickActions}
-              </div>
-
-              <button
-                type="button"
-                data-testid="ai-quick-fix-damping"
-                onClick={handleAiFixDamping}
-                style={
-                  hb17.violated
-                    ? {
-                        backgroundColor: 'rgba(255, 69, 58, 0.14)',
-                        borderColor: 'rgba(255, 69, 58, 0.42)',
-                      }
-                    : cardStyle
-                }
-                className="w-full text-left p-2.5 rounded-xl border transition-colors hover:border-white/25 cursor-pointer flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-white/95">
-                    {t.aiFixOvershoot}
-                  </div>
-                  <div className="text-[10px] font-mono tabular-nums text-white/50 mt-0.5">
-                    {hb17.violated
-                      ? `c=${springParams.damping} → c=${dampingSuggestion}`
-                      : t.aiFixOvershootDone}
-                  </div>
-                </div>
-                <span
-                  style={{
-                    color: hb17.violated ? '#FF453A' : '#30D158',
-                  }}
-                  className="text-[10px] font-mono font-bold shrink-0"
-                >
-                  {hb17.violated ? 'FIX' : 'OK'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTab('hud')}
-                style={cardStyle}
-                className="w-full text-left p-2.5 rounded-xl border transition-colors hover:border-white/25 cursor-pointer flex items-center justify-between gap-2"
-              >
-                <span className="text-[11px] text-white/85">{t.aiInspectFullness}</span>
-                <span className="text-[10px] font-mono tabular-nums text-white/50">
-                  {hb12.occupancyPercent.toFixed(1)}%
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTab('code')}
-                style={cardStyle}
-                className="w-full text-left p-2.5 rounded-xl border transition-colors hover:border-white/25 cursor-pointer flex items-center justify-between gap-2"
-              >
-                <span className="text-[11px] text-white/85">{t.aiViewCode}</span>
-                <span className="text-[10px] font-mono text-[#0A84FF]">TSX ›</span>
-              </button>
-
-              {aiStatusNote && (
-                <div
-                  style={{
-                    backgroundColor: 'rgba(48, 209, 88, 0.10)',
-                    borderColor: 'rgba(48, 209, 88, 0.30)',
-                    color: '#30D158',
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border text-[10px] font-mono"
-                >
-                  {aiStatusNote}
-                </div>
-              )}
-            </div>
-
-            {/* M6 Full Copilot Roadmap Note */}
-            <div style={cardStyle} className="p-3 rounded-xl border space-y-2">
-              <div className="text-[11px] font-semibold text-white/85">
-                {t.aiRoadmapTitle}
-              </div>
-              <ul className="space-y-1.5 text-[10px] text-white/55 leading-snug">
-                {t.aiRoadmapItems.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5">
-                    <span style={{ color: '#0A84FF' }} className="font-mono">
-                      •
-                    </span>
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+          <AiDirectorPanel
+            locale={locale}
+            onSendPrompt={onSendAiPrompt ?? fallbackSendAiPrompt}
+            onApplyPatch={onApplyAiPatch ?? fallbackApplyAiPatch}
+          />
         )}
 
         {activeTab === 'code' && (
-          <div className="flex-1 min-h-0 flex flex-col p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold text-white/95 truncate">
-                  {t.codeTitle}
-                </div>
-                <div className="text-[10px] text-white/45">{t.codeReadonly}</div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <div
-                  style={cardStyle}
-                  className="flex rounded-md border p-0.5 font-mono text-[10px]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setCodeFormat('tsx')}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                      codeFormat === 'tsx'
-                        ? 'bg-white/15 text-white'
-                        : 'text-white/50 hover:text-white/80'
-                    }`}
-                  >
-                    TSX
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCodeFormat('ir')}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                      codeFormat === 'ir'
-                        ? 'bg-white/15 text-white'
-                        : 'text-white/50 hover:text-white/80'
-                    }`}
-                  >
-                    IR
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  style={cardStyle}
-                  className="px-2 py-1 rounded-md border text-[10px] font-mono text-white/75 hover:text-white hover:border-white/25 transition-colors cursor-pointer"
-                >
-                  {copiedCode ? t.codeCopied : t.codeCopy}
-                </button>
-              </div>
-            </div>
-
-            <div
-              data-testid="inspector-live-code-preview"
-              style={insetStyle}
-              className="flex-1 min-h-0 overflow-auto rounded-xl border p-2.5 font-mono text-[10.5px] leading-relaxed select-text"
-            >
-              {liveCodeText.split('\n').map((line, idx) => (
-                <div key={idx} className="flex gap-2.5 whitespace-pre">
-                  <span className="w-5 text-right text-white/25 select-none tabular-nums shrink-0">
-                    {idx + 1}
-                  </span>
-                  <span className="min-w-0">{highlightCodeLine(line)}</span>
-                </div>
-              ))}
-            </div>
+          <div
+            data-testid="inspector-live-code-preview"
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          >
+            <LiveCodeEditorPanel
+              sourceCode={sourceCode ?? liveCodeText}
+              filePath={sourceFilePath ?? 'Composition.tsx'}
+              astStatus={codeAstStatus}
+              syntaxError={codeSyntaxError}
+              locale={locale}
+              onSaveSource={onSaveSource ?? fallbackSaveSource}
+              onChangeDraft={onChangeSourceDraft}
+            />
           </div>
         )}
       </div>
