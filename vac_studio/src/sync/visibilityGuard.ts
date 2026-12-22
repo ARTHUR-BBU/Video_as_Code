@@ -51,6 +51,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   let lastVideoMediaTime = -1;
   let firstResumeRvfcId: number | null = null;
   let pendingResumeStart = false;
+  let isStarting = false;
   let disposed = false;
 
   const cancelFirstResumeFrame = () => {
@@ -76,6 +77,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           return;
         }
         pendingResumeStart = false;
+        isStarting = false;
         lastVideoMediaTime = meta.mediaTime;
         // One-time initial resume anchor: align the Master Clock once to the first decoded
         // video presentation time (mediaTime) before steady-state playback begins. Once
@@ -208,10 +210,12 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     const fps = clock.getFps();
     const exactSeekTimeS = (targetFrame + 0.05) / fps;
     samplingSuspended = false;
+    isStarting = true;
     frozenFrame = targetFrame;
     integralErrorS = 0;
 
     await clock.init();
+    if (disposed || !isStarting) return;
     clock.seek(targetFrame);
     seekRemotion(targetFrame);
 
@@ -230,6 +234,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           video.currentTime = exactSeekTimeS;
         });
       }
+      if (disposed || !isStarting) return;
       drawVideoFrameToCanvas(video, targetFrame, video.currentTime);
       // Commit React UI state (setIsPlaying(true)) and yield 2 rAFs BEFORE starting video playback
       // so React reconciliation/paint never stalls frames 1-6 and VSync phase settles cleanly.
@@ -240,6 +245,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           new Promise<void>((resolve) => setTimeout(resolve, 50))
         ]);
       }
+      if (disposed || !isStarting) return;
       await new Promise<void>((resolve) => {
         requestAnimationFrame((rafTs) => {
           const targetMs = Math.max(rafTs, performance.now()) + 8.0;
@@ -256,7 +262,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
           ch.port2.postMessage(null);
         });
       });
-      if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
+      if (disposed || !isStarting || (typeof document !== 'undefined' && document.hidden)) return;
       lastVideoMediaTime = -1;
       pendingResumeStart = true;
       if (firstResumeRvfcId === null) {
@@ -265,6 +271,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       const fallbackTimer = setTimeout(() => {
         if (!disposed && pendingResumeStart) {
           pendingResumeStart = false;
+          isStarting = false;
           clock.seek(targetFrame);
           clock.playSync(false);
           startRvfc();
@@ -276,6 +283,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
         clearTimeout(fallbackTimer);
         if (!disposed && pendingResumeStart) {
           pendingResumeStart = false;
+          isStarting = false;
           clock.seek(targetFrame);
           clock.playSync(false);
           startRvfc();
@@ -284,6 +292,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
       return;
     }
 
+    isStarting = false;
     onResumeUi?.();
     clock.playSync();
   };
@@ -291,6 +300,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
   const pauseBothStreamsAt = (targetFrame: number) => {
     const fps = clock.getFps();
     const targetTimeS = targetFrame / fps;
+    isStarting = false;
     frozenFrame = targetFrame;
     clock.pause();
     clock.seek(targetFrame);
@@ -359,7 +369,7 @@ export function createVisibilityGuard(options: VisibilityGuardOptions): Visibili
     },
 
     async togglePlayback(): Promise<void> {
-      if (clock.getState() === 'PLAYING') {
+      if (clock.getState() === 'PLAYING' || pendingResumeStart || isStarting) {
         pauseBothStreamsAt(clock.getCurrentFrame());
       } else {
         await alignAndStartBothStreams(clock.getCurrentFrame());

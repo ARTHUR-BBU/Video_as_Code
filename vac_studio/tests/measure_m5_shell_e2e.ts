@@ -51,6 +51,7 @@ export interface M5ShellE2ESummary {
     flow4_drawersAndInspectorTabs: M5FlowResult;
     flow5_exportPreflightModalRpcAndHb17Fix: M5FlowResult;
     flow6_bilingualScreenshots: M5FlowResult;
+    flow7_m51UatPolishVerification: M5FlowResult;
   };
   passedFlows: number;
   totalFlows: number;
@@ -654,7 +655,295 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
     }
     console.log(`[M5-E2E] Flow 6 (Bilingual Screenshots): ${flow6.passed ? 'PASSED' : 'FAILED'} (${flow6.durationMs}ms)`);
 
-    const allFlows = [flow1, flow2, flow3, flow4, flow5, flow6];
+    // ------------------------------------------------------------------------
+    // Flow 7: M5.1 UAT Polish Verification
+    //   1. Engine-Synced 5-Track Timeline + Explorer (Remotion -> HyperFrames -> Vector/SVG)
+    //   2. Spacebar Play/Pause shortcut + Armory search input guard
+    //   3. Aspect Ratio Switcher (9:16, 1:1, 4:5, 16:9) + real bounding box ratio + zero overflow
+    //   4. Stage Fullscreen Toggle (data-fullscreen true -> false)
+    // ------------------------------------------------------------------------
+    const f7Start = performance.now();
+    let flow7: M5FlowResult;
+    try {
+      await setViewportSize(harness, 1440, 900);
+
+      // 7.1 Engine-Synced 5-Track Timeline & Explorer
+      const engineChecks: Record<string, { timelineEngine: string | null; sceneIds: string[]; explorerSceneIds: string[] }> = {};
+      for (const eng of ['remotion', 'hyperframes', 'motion2code'] as const) {
+        await harness.evaluate(`document.querySelector('[data-testid="engine-tab-${eng}"]')?.click()`);
+        await harness.waitForCondition(
+          `document.querySelector('[data-testid="vac-rigid-timeline"]')?.getAttribute('data-active-engine') === '${eng}'`,
+          5000,
+          30
+        );
+        const snap = await harness.evaluate<{
+          timelineEngine: string | null;
+          sceneIds: string[];
+          explorerSceneIds: string[];
+        }>(`(() => {
+          const tl = document.querySelector('[data-testid="vac-rigid-timeline"]');
+          const sceneIds = Array.from(document.querySelectorAll('[data-testid^="scene-block-"]'))
+            .map((el) => el.getAttribute('data-scene-id') || '');
+          const explorerSceneIds = Array.from(document.querySelectorAll('[data-testid^="explorer-scene-"]'))
+            .map((el) => el.getAttribute('data-testid')?.replace('explorer-scene-', '') || '');
+          return {
+            timelineEngine: tl?.getAttribute('data-active-engine') ?? null,
+            sceneIds,
+            explorerSceneIds
+          };
+        })()`);
+        engineChecks[eng] = snap;
+      }
+      // Restore Remotion default engine
+      await harness.evaluate(`document.querySelector('[data-testid="engine-tab-remotion"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-rigid-timeline"]')?.getAttribute('data-active-engine') === 'remotion'`,
+        5000,
+        30
+      );
+
+      const engineSyncPassed =
+        engineChecks.remotion.timelineEngine === 'remotion' &&
+        engineChecks.remotion.sceneIds.includes('scene-01') &&
+        engineChecks.remotion.explorerSceneIds.includes('scene-01') &&
+        engineChecks.hyperframes.timelineEngine === 'hyperframes' &&
+        engineChecks.hyperframes.sceneIds.includes('hf-clip-01') &&
+        engineChecks.hyperframes.sceneIds.includes('hf-clip-03') &&
+        engineChecks.hyperframes.explorerSceneIds.includes('hf-clip-01') &&
+        engineChecks.motion2code.timelineEngine === 'motion2code' &&
+        engineChecks.motion2code.sceneIds.includes('svg-scene-01') &&
+        engineChecks.motion2code.explorerSceneIds.includes('svg-scene-01');
+
+      // 7.2 Spacebar Play/Pause Shortcut + Input Guard
+      // Ensure paused and focus is not on an input
+      await harness.evaluate(`(() => {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
+        if (document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') === 'true') {
+          document.querySelector('[data-testid="vac-transport-play"]')?.click();
+        }
+      })()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') === 'false'`,
+        3000,
+        30
+      );
+
+      // Dispatch real Space key via CDP Input.dispatchKeyEvent -> should start playing
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: ' ',
+        code: 'Space',
+        text: ' ',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: ' ',
+        code: 'Space',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') === 'true'`,
+        3000,
+        30
+      );
+      const playingAfterFirstSpace = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') ?? null`
+      );
+
+      // Dispatch Space again -> should pause
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: ' ',
+        code: 'Space',
+        text: ' ',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: ' ',
+        code: 'Space',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') === 'false'`,
+        3000,
+        30
+      );
+      const playingAfterSecondSpace = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') ?? null`
+      );
+
+      // Switch Left Rail to Armory, focus search input, dispatch Space -> MUST NOT toggle playback
+      await harness.evaluate(`document.querySelector('[data-testid="rail-tab-armory"]')?.click()`);
+      await harness.waitForCondition(
+        `Boolean(document.querySelector('[data-testid="armory-search-input"]'))`,
+        3000,
+        30
+      );
+      await harness.evaluate(`document.querySelector('[data-testid="armory-search-input"]')?.focus()`);
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        key: ' ',
+        code: 'Space',
+        text: ' ',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await harness.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: ' ',
+        code: 'Space',
+        windowsVirtualKeyCode: 32,
+        nativeVirtualKeyCode: 32
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      const playingAfterInputSpace = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-floating-transport"]')?.getAttribute('data-playing') ?? null`
+      );
+      // Switch back to Explorer tab and clear search
+      await harness.evaluate(`(() => {
+        document.querySelector('[data-testid="rail-tab-explorer"]')?.click();
+      })()`);
+
+      const spaceShortcutPassed =
+        playingAfterFirstSpace === 'true' &&
+        playingAfterSecondSpace === 'false' &&
+        playingAfterInputSpace === 'false';
+
+      // 7.3 Center Stage Aspect Ratio Switcher (9:16, 1:1, 4:5, 16:9)
+      const ratioExpectations: Array<{ id: string; expected: number }> = [
+        { id: '9:16', expected: 9 / 16 },
+        { id: '1:1', expected: 1.0 },
+        { id: '4:5', expected: 4 / 5 },
+        { id: '16:9', expected: 16 / 9 }
+      ];
+      const aspectChecks: Array<{
+        ratioId: string;
+        attr: string | null;
+        measuredRatio: number;
+        expectedRatio: number;
+        zeroOverflow: boolean;
+        passed: boolean;
+      }> = [];
+
+      for (const { id, expected } of ratioExpectations) {
+        await harness.evaluate(`document.querySelector('[data-testid="aspect-btn-${id}"]')?.click()`);
+        await harness.waitForCondition(
+          `document.querySelector('[data-testid="vac-stage-viewport"]')?.getAttribute('data-aspect-ratio') === '${id}'`,
+          3000,
+          30
+        );
+        // Wait for CSS transition (150ms) + layout settle
+        await new Promise((r) => setTimeout(r, 220));
+        const box = await harness.evaluate<{
+          attr: string | null;
+          width: number;
+          height: number;
+          containerWidth: number;
+          containerHeight: number;
+          scrollWidth: number;
+          innerWidth: number;
+        }>(`(() => {
+          const vp = document.querySelector('[data-testid="vac-stage-viewport"]');
+          const host = document.querySelector('[data-testid="vac-stage-container"]');
+          const vpRect = vp ? vp.getBoundingClientRect() : { width: 0, height: 0 };
+          const hostRect = host ? host.getBoundingClientRect() : { width: 0, height: 0 };
+          return {
+            attr: vp?.getAttribute('data-aspect-ratio') ?? null,
+            width: vpRect.width,
+            height: vpRect.height,
+            containerWidth: hostRect.width,
+            containerHeight: hostRect.height,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth
+          };
+        })()`);
+        const measuredRatio = box.height > 0 ? +(box.width / box.height).toFixed(4) : 0;
+        const ratioDelta = Math.abs(measuredRatio - expected);
+        const zeroOverflow =
+          box.scrollWidth <= box.innerWidth &&
+          box.width <= box.containerWidth + 1 &&
+          box.height <= box.containerHeight + 1;
+        aspectChecks.push({
+          ratioId: id,
+          attr: box.attr,
+          measuredRatio,
+          expectedRatio: +expected.toFixed(4),
+          zeroOverflow,
+          passed: box.attr === id && ratioDelta <= 0.05 && zeroOverflow
+        });
+      }
+      const aspectRatioPassed = aspectChecks.every((c) => c.passed);
+
+      // 7.4 Center Stage Fullscreen Toggle
+      const fsInitial = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.getAttribute('data-fullscreen') ?? null`
+      );
+      await harness.evaluate(`document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.getAttribute('data-fullscreen') === 'true'`,
+        3000,
+        30
+      );
+      const fsAfterEnter = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.getAttribute('data-fullscreen') ?? null`
+      );
+      await harness.evaluate(`document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.click()`);
+      await harness.waitForCondition(
+        `document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.getAttribute('data-fullscreen') === 'false'`,
+        3000,
+        30
+      );
+      const fsAfterExit = await harness.evaluate<string | null>(
+        `document.querySelector('[data-testid="vac-stage-fullscreen-btn"]')?.getAttribute('data-fullscreen') ?? null`
+      );
+
+      const fullscreenPassed =
+        fsInitial === 'false' && fsAfterEnter === 'true' && fsAfterExit === 'false';
+
+      const f7Pass =
+        engineSyncPassed && spaceShortcutPassed && aspectRatioPassed && fullscreenPassed;
+
+      flow7 = {
+        flowId: 'FLOW-7-M51-UAT-POLISH',
+        name: 'M5.1 UAT Verification (Engine Timeline Sync, Spacebar Guard, Aspect Ratios, Fullscreen)',
+        passed: f7Pass,
+        durationMs: +(performance.now() - f7Start).toFixed(2),
+        metrics: {
+          engineSyncPassed,
+          engineChecks,
+          spaceShortcutPassed,
+          playingAfterFirstSpace,
+          playingAfterSecondSpace,
+          playingAfterInputSpace,
+          aspectRatioPassed,
+          aspectChecks,
+          fullscreenPassed,
+          fsInitial,
+          fsAfterEnter,
+          fsAfterExit
+        }
+      };
+    } catch (err: any) {
+      flow7 = {
+        flowId: 'FLOW-7-M51-UAT-POLISH',
+        name: 'M5.1 UAT Verification (Engine Timeline Sync, Spacebar Guard, Aspect Ratios, Fullscreen)',
+        passed: false,
+        durationMs: +(performance.now() - f7Start).toFixed(2),
+        metrics: {},
+        error: err?.message ?? String(err)
+      };
+    }
+    console.log(`[M5-E2E] Flow 7 (M5.1 UAT Verification): ${flow7.passed ? 'PASSED' : 'FAILED'} (${flow7.durationMs}ms)`);
+
+    const allFlows = [flow1, flow2, flow3, flow4, flow5, flow6, flow7];
     const passedFlows = allFlows.filter((f) => f.passed).length;
     const zeroBrowserErrors = uncaughtPageErrors.length === 0 && consoleErrors.length === 0;
     const allPassed = passedFlows === allFlows.length && zeroBrowserErrors;
@@ -686,7 +975,8 @@ export async function runM5ShellE2ESuite(): Promise<M5ShellE2ESummary> {
         flow3_zeroHorizontalOverflow: flow3,
         flow4_drawersAndInspectorTabs: flow4,
         flow5_exportPreflightModalRpcAndHb17Fix: flow5,
-        flow6_bilingualScreenshots: flow6
+        flow6_bilingualScreenshots: flow6,
+        flow7_m51UatPolishVerification: flow7
       },
       passedFlows,
       totalFlows: allFlows.length,
