@@ -6,20 +6,23 @@ import {
   SkipForward,
   RotateCcw,
   Grid,
-  CheckCircle2,
   AlertTriangle,
-  Music,
   Clock,
   RefreshCw,
-  Activity,
   Download
 } from './components/icons';
 import { DaemonDiscovery, DiscoveryResult } from './client/bootstrap';
 import { VacRpcClient, ConnectionState } from './client/ws_client';
 
 import { HyperFramesHost } from './components/stage/HyperFramesHost';
+import { VectorHost } from './components/stage/VectorHost';
+import { SplitDiffView } from './components/stage/SplitDiffView';
 import { DiffOverlayBadge } from './components/stage/DiffOverlayBadge';
-import { RigidTimeline } from './components/timeline/RigidTimeline';
+import { RigidTimeline, RigidTimelineMotionIR } from './components/timeline/RigidTimeline';
+import { AntiSlopHudPanel } from './components/hud/AntiSlopHudPanel';
+import { EarshotBankPanel } from './components/dock/EarshotBankPanel';
+import { useStudioTelemetry } from './hooks/useStudioTelemetry';
+import { BRONZE_HERITAGE_MOTION_IR } from './models/motion_ir';
 import { WebAudioMasterClock } from './audio/WebAudioMasterClock';
 import { createScrubDiffController } from './sync/scrubDiffController';
 import { createVisibilityGuard } from './sync/visibilityGuard';
@@ -55,13 +58,64 @@ export function App() {
   const [templateTotal, setTemplateTotal] = useState<number | null>(null);
   const [templateDryRunStatus, setTemplateDryRunStatus] = useState<string | null>(null);
   const [showSafeGuides, setShowSafeGuides] = useState(true);
+  const [showSplitDiff, setShowSplitDiff] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState(100);
+  const [motionIR, setMotionIR] = useState<RigidTimelineMotionIR>(BRONZE_HERITAGE_MOTION_IR);
+  const [opaqueToastMessage, setOpaqueToastMessage] = useState<string | null>(null);
+  const [astSyncStatus, setAstSyncStatus] = useState<'CLEAN' | 'DIRTY' | 'SYNCING' | 'LOCKED'>('CLEAN');
+  const [renderStatus, setRenderStatus] = useState<string | null>(null);
+  const [isRendering, setIsRendering] = useState(false);
+  const opaqueToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsNotificationUnsubRef = useRef<(() => void) | null>(null);
   const audioClockRef = useRef<WebAudioMasterClock | null>(null);
   const refDiffCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const refRoiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const refVideoRef = useRef<HTMLVideoElement | null>(null);
   const scrubCtrlRef = useRef<ReturnType<typeof createScrubDiffController> | null>(null);
   const visGuardRef = useRef<ReturnType<typeof createVisibilityGuard> | null>(null);
+
+  // Live M4 Studio Telemetry (HB17, HB12, HB18, Earshot BS.1770 / HB19)
+  const {
+    hudSnapshot,
+    hb17,
+    hb12,
+    hb18,
+    earshotMetrics,
+    exportLocked,
+    dampingSuggestion,
+    applyDampingFix,
+    springParams
+  } = useStudioTelemetry({
+    currentFrame,
+    fps,
+    isPlaying
+  });
+
+  const hb12Warning =
+    hb12.violated || hb12.occupancyPercent < 70 || hb12.occupancyPercent > 80
+      ? `HB12: Visual fullness ${hb12.occupancyPercent.toFixed(1)}% outside 70-80%`
+      : null;
+
+  const showOpaqueToast = useCallback((message: string) => {
+    setOpaqueToastMessage(message);
+    setAstSyncStatus('LOCKED');
+    if (opaqueToastTimerRef.current) {
+      clearTimeout(opaqueToastTimerRef.current);
+    }
+    opaqueToastTimerRef.current = setTimeout(() => {
+      setOpaqueToastMessage(null);
+      setAstSyncStatus('CLEAN');
+      opaqueToastTimerRef.current = null;
+    }, 5000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (opaqueToastTimerRef.current) {
+        clearTimeout(opaqueToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Initialize Web Audio Master Clock & M1.3 Dual-Stream Sync Controllers (mount once)
   useEffect(() => {
@@ -207,6 +261,128 @@ export function App() {
     },
     []
   );
+
+  const handleTogglePlay = useCallback(() => {
+    if (visGuardRef.current) {
+      void visGuardRef.current.togglePlayback();
+    } else if (isPlaying) {
+      setIsPlaying(false);
+      audioClockRef.current?.pause();
+    } else {
+      setIsPlaying(true);
+      audioClockRef.current?.play();
+    }
+  }, [isPlaying]);
+
+  const handleBlockedOpaqueEdit = useCallback(
+    (sceneId: string, reason: string) => {
+      const hasMarker = reason.includes('OPAQUE_USER_CODE');
+      const msg = hasMarker
+        ? `🔒 ${sceneId}: ${reason}`
+        : `🔒 OPAQUE_USER_CODE — ${sceneId}: ${reason}`;
+      showOpaqueToast(msg);
+    },
+    [showOpaqueToast]
+  );
+
+  const handleMutateSceneDuration = useCallback(
+    (sceneId: string, newDurationFrames: number) => {
+      const clampedDuration = Math.max(1, Math.round(newDurationFrames));
+      const applyLocalSceneDuration = (durationToApply: number) => {
+        setMotionIR((prev) => {
+          const updatedScenes = prev.tracks.scenes.map((scene) =>
+            scene.id === sceneId ? { ...scene, durationFrames: durationToApply } : scene
+          );
+          const computedTotal = updatedScenes.reduce(
+            (acc, s) => Math.max(acc, s.startFrame + Math.max(0, s.durationFrames)),
+            0
+          );
+          return {
+            ...prev,
+            meta: {
+              ...prev.meta,
+              totalDurationFrames: computedTotal > 0 ? computedTotal : prev.meta.totalDurationFrames
+            },
+            tracks: {
+              ...prev.tracks,
+              scenes: updatedScenes
+            }
+          };
+        });
+      };
+
+      const client = rpcClientRef.current;
+      if (!client || client.getState() !== 'CONNECTED') {
+        applyLocalSceneDuration(clampedDuration);
+        return;
+      }
+
+      setAstSyncStatus('SYNCING');
+      client
+        .call('timeline.mutateSceneDuration', {
+          sceneId,
+          newDurationInFrames: clampedDuration
+        })
+        .then((res: any) => {
+          if (res?.blocked || res?.isReadOnly || res?.ownership === 'OPAQUE_USER_CODE') {
+            handleBlockedOpaqueEdit(
+              sceneId,
+              res?.warningMessage || 'OPAQUE_USER_CODE: Read-only imperative scene cannot be mutated'
+            );
+            return;
+          }
+          if (res?.success) {
+            applyLocalSceneDuration(typeof res.duration === 'number' ? res.duration : clampedDuration);
+            setAstSyncStatus('CLEAN');
+          } else {
+            setAstSyncStatus('DIRTY');
+          }
+        })
+        .catch(() => {
+          setAstSyncStatus('DIRTY');
+        });
+    },
+    [handleBlockedOpaqueEdit]
+  );
+
+  const handleRenderClick = useCallback(async () => {
+    if (exportLocked || isRendering) return;
+    const client = rpcClientRef.current;
+    if (!client || client.getState() !== 'CONNECTED') {
+      setRenderStatus('DAEMON_OFFLINE');
+      return;
+    }
+
+    setIsRendering(true);
+    setRenderStatus('PREFLIGHT...');
+    try {
+      const res: any = await client.call('render.start', {
+        evaluatedAtFrame: currentFrame,
+        fps,
+        hb17: {
+          layerId: springParams.layerId ?? 'hero-title-text',
+          layerType: 'text',
+          targetPx: springParams.targetPx,
+          springConfig: {
+            damping: springParams.damping,
+            stiffness: springParams.stiffness,
+            mass: springParams.mass
+          }
+        }
+      });
+      if (res?.blocked) {
+        setRenderStatus(`BLOCKED (${res.exitCode ?? 'PREFLIGHT'})`);
+      } else if (res?.ok) {
+        setRenderStatus(`READY (${res.jobId ?? 'OK'})`);
+      } else {
+        setRenderStatus(res?.status ?? 'RENDER_UNKNOWN');
+      }
+    } catch (err: any) {
+      setRenderStatus(`ERR: ${err?.message ?? 'RPC_FAILED'}`);
+    } finally {
+      setIsRendering(false);
+    }
+  }, [exportLocked, isRendering, currentFrame, fps, springParams]);
 
   // Mount engine runner on next tick past first paint and setup timeline automation hooks
   useEffect(() => {
@@ -516,12 +692,48 @@ export function App() {
       const res = await DaemonDiscovery.discover(9720, 9740, 150);
       setDiscovery(res);
       // Connect WebSocket
+      if (wsNotificationUnsubRef.current) {
+        wsNotificationUnsubRef.current();
+        wsNotificationUnsubRef.current = null;
+      }
       if (rpcClientRef.current) {
         rpcClientRef.current.disconnect();
       }
       const client = new VacRpcClient(res.wsEndpoint);
       rpcClientRef.current = client;
       client.onStateChange((state) => setConnState(state));
+      wsNotificationUnsubRef.current = client.onNotification((notification) => {
+        if (notification.method === 'project.fileChanged') {
+          const incomingIR = notification.params?.motionIR;
+          if (incomingIR && Array.isArray(incomingIR?.tracks?.scenes)) {
+            setMotionIR((prev) => ({
+              ...prev,
+              meta: {
+                ...prev.meta,
+                projectId: incomingIR.meta?.projectId ?? prev.meta.projectId,
+                totalDurationFrames:
+                  typeof incomingIR.meta?.totalDurationFrames === 'number' &&
+                  incomingIR.meta.totalDurationFrames > 0
+                    ? incomingIR.meta.totalDurationFrames
+                    : prev.meta.totalDurationFrames
+              },
+              tracks: {
+                ...prev.tracks,
+                scenes: incomingIR.tracks.scenes,
+                fragments:
+                  Array.isArray(incomingIR.tracks.fragments) && incomingIR.tracks.fragments.length > 0
+                    ? incomingIR.tracks.fragments
+                    : prev.tracks.fragments,
+                audioCues:
+                  Array.isArray(incomingIR.tracks.audioCues) && incomingIR.tracks.audioCues.length > 0
+                    ? incomingIR.tracks.audioCues
+                    : prev.tracks.audioCues
+              }
+            }));
+            setAstSyncStatus('CLEAN');
+          }
+        }
+      });
       await client.connect();
     } catch (err: any) {
       console.warn('[VAC-SPA] Daemon discovery failed:', err);
@@ -537,6 +749,10 @@ export function App() {
     const timer = setTimeout(runDiscovery, 20);
     return () => {
       clearTimeout(timer);
+      if (wsNotificationUnsubRef.current) {
+        wsNotificationUnsubRef.current();
+        wsNotificationUnsubRef.current = null;
+      }
       rpcClientRef.current?.disconnect();
     };
   }, []);
@@ -635,9 +851,36 @@ export function App() {
 
           <div className="h-4 w-px bg-[#232733]" />
 
-          <button className="flex items-center space-x-1.5 px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition-all shadow-sm shadow-blue-600/30">
+          {renderStatus && (
+            <span
+              data-testid="vac-render-status"
+              className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
+                renderStatus.startsWith('READY')
+                  ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300'
+                  : renderStatus.startsWith('BLOCKED') || renderStatus.startsWith('ERR')
+                    ? 'bg-rose-950/70 border-rose-700 text-rose-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-300'
+              }`}
+            >
+              {renderStatus}
+            </span>
+          )}
+
+          <button
+            type="button"
+            data-testid="vac-render-btn"
+            data-export-locked={String(exportLocked)}
+            disabled={exportLocked || isRendering}
+            onClick={() => void handleRenderClick()}
+            title={exportLocked ? 'Export locked by Anti-Slop Gate violation' : 'Run preflight & start render'}
+            className={`flex items-center space-x-1.5 px-3 py-1 rounded font-medium text-xs transition-all ${
+              exportLocked || isRendering
+                ? 'bg-rose-950/70 border border-rose-800 text-rose-300 cursor-not-allowed opacity-75'
+                : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/30'
+            }`}
+          >
             <Download className="w-3.5 h-3.5" />
-            <span>Render</span>
+            <span>{exportLocked ? 'Render Locked' : isRendering ? 'Preflight...' : 'Render'}</span>
           </button>
         </div>
       </header>
@@ -766,20 +1009,11 @@ export function App() {
             )}
 
             {activeTab === 'sounds' && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Earshot Sound Bank (252)
-                </div>
-                {['ui_click_subtle.wav', 'whoosh_fast_riser.wav', 'sub_drop_heavy.wav', 'kinetic_text_tick.wav'].map((sfx) => (
-                  <div key={sfx} className="p-2 rounded bg-[#181b23] border border-[#232733] flex items-center justify-between hover:border-slate-600 cursor-pointer">
-                    <div className="flex items-center space-x-2">
-                      <Music className="w-3.5 h-3.5 text-blue-400" />
-                      <span className="text-slate-300">{sfx}</span>
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-500">-14 LUFS</span>
-                  </div>
-                ))}
-              </div>
+              <EarshotBankPanel
+                earshotMetrics={earshotMetrics}
+                currentFrame={currentFrame}
+                onSelectCueFrame={handleSeek}
+              />
             )}
           </div>
         </aside>
@@ -794,6 +1028,19 @@ export function App() {
             </div>
             <div className="flex items-center space-x-2">
               <DiffOverlayBadge activeEngine={activeEngine} />
+              <button
+                type="button"
+                data-testid="vac-split-diff-toggle"
+                onClick={() => setShowSplitDiff((prev) => !prev)}
+                className={`px-2 py-0.5 rounded border text-[11px] font-mono transition-colors ${
+                  showSplitDiff
+                    ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                    : 'bg-[#181b23] border-[#232733] text-slate-400 hover:text-white'
+                }`}
+                title="Toggle Split Diff Heatmap Overlay"
+              >
+                Split Diff
+              </button>
               <button
                 onClick={() => setShowSafeGuides(!showSafeGuides)}
                 className={`p-1 rounded hover:bg-[#1f232e] transition-colors ${showSafeGuides ? 'text-blue-400' : 'text-slate-500'}`}
@@ -850,23 +1097,21 @@ export function App() {
               </Suspense>
 
               {activeEngine === 'motion2code' && (
-                <div className="relative w-full h-full flex flex-col items-center justify-center p-12 bg-gradient-to-br from-slate-950 via-slate-900 to-black">
-                  <div className="text-center space-y-4">
-                    <div className="inline-block px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400 text-xs font-mono tracking-widest uppercase">
-                      motion2code SVG Engine
-                    </div>
-                    <h1 className="text-3xl font-extrabold tracking-tight text-white max-w-lg">
-                      Deterministic Vector Loop Preview
-                    </h1>
-                    <p className="text-sm text-slate-400 max-w-md mx-auto">
-                      60fps SVG morphing and GSAP timeline synchronization.
-                    </p>
-                  </div>
-                  <div className="absolute bottom-6 right-8 text-[11px] font-mono text-slate-500 flex items-center space-x-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    <span>FRAME {currentFrame} / {totalFrames}</span>
-                  </div>
-                </div>
+                <VectorHost
+                  currentFrame={currentFrame}
+                  fps={fps}
+                  totalFrames={totalFrames}
+                  isPlaying={isPlaying}
+                />
+              )}
+
+              {showSplitDiff && (
+                <SplitDiffView
+                  currentFrame={currentFrame}
+                  refCanvasSelector="#vac-ref-diff-canvas"
+                  refCanvasRef={refDiffCanvasRef}
+                  onClose={() => setShowSplitDiff(false)}
+                />
               )}
             </div>
           </div>
@@ -875,28 +1120,28 @@ export function App() {
           <div className="h-12 border-t border-[#232733] bg-[#12141a] px-6 flex items-center justify-between shrink-0">
             <div className="flex items-center space-x-2">
               <button
-                onClick={() => setCurrentFrame(0)}
+                onClick={() => handleSeek(0)}
                 className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
                 title="Return to Start"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setCurrentFrame(Math.max(0, currentFrame - 1))}
+                onClick={() => handleSeek(Math.max(0, currentFrame - 1))}
                 className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
                 title="Step Back 1 Frame"
               >
                 <SkipBack className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setIsPlaying(!isPlaying)}
+                onClick={handleTogglePlay}
                 className="p-2 rounded bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30"
                 title={isPlaying ? 'Pause' : 'Play'}
               >
                 {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
               </button>
               <button
-                onClick={() => setCurrentFrame(Math.min(totalFrames, currentFrame + 1))}
+                onClick={() => handleSeek(Math.min(totalFrames - 1, currentFrame + 1))}
                 className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-[#1f232e]"
                 title="Step Forward 1 Frame"
               >
@@ -930,92 +1175,18 @@ export function App() {
           </div>
         </main>
 
-        {/* Right Panel: Anti-Slop HUD & Verification Gate */}
-        <aside className="w-72 border-l border-[#232733] bg-[#12141a] flex flex-col shrink-0">
-          <div className="p-3 border-b border-[#232733] flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Activity className="w-4 h-4 text-emerald-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                Anti-Slop Gate
-              </span>
-            </div>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">
-              19 / 19 PASS
-            </span>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-            {/* Metric Box: Phase Jitter */}
-            <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] space-y-1.5">
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Phase Jitter RMS</span>
-                <span className="font-mono text-emerald-400 font-bold">0.909 ms</span>
-              </div>
-              <div className="w-full bg-[#12141a] h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '26%' }} />
-              </div>
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>Observed: 0.9ms</span>
-                <span>Threshold: ≤ 3.5ms</span>
-              </div>
-            </div>
-
-            {/* Metric Box: Loudness */}
-            <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] space-y-1.5">
-              <div className="flex justify-between items-center text-slate-400">
-                <span>Integrated Loudness</span>
-                <span className="font-mono text-emerald-400 font-bold">-14.2 LUFS</span>
-              </div>
-              <div className="w-full bg-[#12141a] h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '71%' }} />
-              </div>
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>ITU-R BS.1770</span>
-                <span>Target: -14.0 ±0.5</span>
-              </div>
-            </div>
-
-            {/* Checklist items */}
-            <div className="space-y-1.5 pt-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Hard Bans Compliance
-              </div>
-              {[
-                { id: 'HB1', title: 'Zero Black Frame Flash', pass: true },
-                { id: 'HB2', title: 'Rec.709 Color Gamut Clamp', pass: true },
-                { id: 'HB4', title: 'Vector Seam Continuity', pass: true },
-                { id: 'HB12', title: 'True Motion Blur Muxing', pass: true },
-                { id: 'HB19', title: 'Audio Psychoacoustic Offset', pass: true },
-              ].map((item) => (
-                <div key={item.id} className="flex items-center justify-between p-1.5 rounded bg-[#181b23]/60 border border-[#232733]">
-                  <div className="flex items-center space-x-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-slate-300 font-mono text-[11px]">{item.id}</span>
-                    <span className="text-slate-400 text-[11px]">{item.title}</span>
-                  </div>
-                  <span className="text-[9px] font-mono text-emerald-400">OK</span>
-                </div>
-              ))}
-            </div>
-
-            {/* AST Sync Status */}
-            <div className="pt-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-                MotionIR AST Bridge
-              </div>
-              <div className="p-2.5 rounded bg-[#181b23] border border-[#232733] space-y-1">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-400">Managed Range:</span>
-                  <span className="font-mono text-blue-400 text-[11px]">L14-L62</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-400">Diff Status:</span>
-                  <span className="text-emerald-400 font-semibold text-[11px]">Clean (No drift)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </aside>
+        {/* Right Panel: Live Anti-Slop HUD & Verification Gate */}
+        <AntiSlopHudPanel
+          hudSnapshot={hudSnapshot}
+          hb17={hb17}
+          hb12={hb12}
+          hb18={hb18}
+          exportLocked={exportLocked}
+          dampingSuggestion={dampingSuggestion}
+          springParams={springParams}
+          onApplyDampingFix={applyDampingFix}
+          earshotMetrics={earshotMetrics}
+        />
       </div>
 
       {/* Bottom Dock: Five-Track Rigid Precision Timeline */}
@@ -1024,19 +1195,15 @@ export function App() {
         totalFrames={totalFrames}
         fps={fps}
         isPlaying={isPlaying}
-        onPlayPause={() => {
-          if (visGuardRef.current) {
-            void visGuardRef.current.togglePlayback();
-          } else if (isPlaying) {
-            setIsPlaying(false);
-            audioClockRef.current?.pause();
-          } else {
-            setIsPlaying(true);
-            audioClockRef.current?.play();
-          }
-        }}
+        onPlayPause={handleTogglePlay}
         onSeek={handleSeek}
         audioClock={audioClockRef.current}
+        motionIR={motionIR}
+        onMutateSceneDuration={handleMutateSceneDuration}
+        onBlockedOpaqueEdit={handleBlockedOpaqueEdit}
+        hb12Warning={hb12Warning}
+        opaqueToastMessage={opaqueToastMessage}
+        astSyncStatus={astSyncStatus}
       />
 
       {/* M1.3 Real MP4 Reference Decoder & Optical Diff Canvas (TC-SYNC-02 / TC-SYNC-03) */}

@@ -7,11 +7,14 @@ import { attemptSceneMutation } from './ast_engine/guard.js';
 import { parseAstToMotionIR } from './ast_engine/parser.js';
 import { loadCatalogIndex, searchCatalog, loadCatalogAndDryRun } from './template_armory/loader.js';
 import { parseMp4VideoIndex, Mp4VideoIndex } from './media/mp4Demuxer.js';
+import { createRenderPipelineHandlers, isRenderPipelineMethod } from './render_pipeline.js';
+import { createProjectFileWatcher, ProjectFileWatcher, ProjectFileChangeEvent } from './watcher.js';
 
 export interface VacDaemonConfig {
   startPort?: number;
   endPort?: number;
   host?: string;
+  watchProjectPath?: string;
 }
 
 export class VacStudioDaemon {
@@ -22,6 +25,9 @@ export class VacStudioDaemon {
   private wsClients = new Set<WebSocket>();
   private heartbeatInterval: NodeJS.Timeout | null = null;
   private mp4IndexCache = new Map<string, Mp4VideoIndex>();
+  private renderHandlers = createRenderPipelineHandlers();
+  private fileWatcher: ProjectFileWatcher | null = null;
+  private watchedProjectPath: string | null = null;
 
   async start(config: VacDaemonConfig = {}) {
     const startPort = config.startPort ?? 9720;
@@ -42,6 +48,16 @@ export class VacStudioDaemon {
     this.wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
       this.handleWsConnection(ws, req);
     });
+
+    // 2b. Optional M4 Project File Watcher (env VAC_WATCH_PROJECT_PATH or config)
+    const initialWatchPath = config.watchProjectPath ?? process.env.VAC_WATCH_PROJECT_PATH;
+    if (initialWatchPath && initialWatchPath.trim().length > 0) {
+      try {
+        this.startProjectWatcher(initialWatchPath.trim());
+      } catch (err: any) {
+        console.warn(`[VAC-WATCHER] Failed to watch ${initialWatchPath}: ${err?.message ?? err}`);
+      }
+    }
 
     // 3. Heartbeat Monitor
     this.heartbeatInterval = setInterval(() => {
@@ -68,7 +84,48 @@ export class VacStudioDaemon {
     };
   }
 
+  public startProjectWatcher(targetPath: string, debounceMs?: number): string {
+    if (this.fileWatcher) {
+      this.fileWatcher.close();
+      this.fileWatcher = null;
+      this.watchedProjectPath = null;
+    }
+
+    this.fileWatcher = createProjectFileWatcher({
+      targetPath,
+      debounceMs,
+      onChange: (event: ProjectFileChangeEvent) => {
+        this.broadcastNotification('project.fileChanged', event);
+      }
+    });
+    this.watchedProjectPath = this.fileWatcher.getTargetPath();
+    return this.watchedProjectPath;
+  }
+
+  private broadcastNotification(method: string, params: unknown): void {
+    const payload = JSON.stringify({
+      jsonrpc: '2.0',
+      method,
+      params
+    });
+    for (const client of this.wsClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        try {
+          client.send(payload);
+        } catch {
+          // Ignore broken client sockets during broadcast
+        }
+      }
+    }
+  }
+
   stop() {
+    if (this.fileWatcher) {
+      this.fileWatcher.close();
+      this.fileWatcher = null;
+      this.watchedProjectPath = null;
+    }
+
     if (this.heartbeatInterval) {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;
@@ -390,7 +447,7 @@ export class VacStudioDaemon {
               status: 'ESTABLISHED',
               clientId,
               serverVersion: '1.0.0',
-              capabilities: ['ast-sync', 'diff-view', 'telemetry-hud', 'earshot-mix']
+              capabilities: ['ast-sync', 'diff-view', 'telemetry-hud', 'earshot-mix', 'render-preflight', 'file-watcher']
             },
             id
           })
@@ -548,6 +605,74 @@ export class VacStudioDaemon {
           .catch((err: any) => {
             ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: err.message }, id }));
           });
+        break;
+      }
+
+      case 'project.watchFile': {
+        const rawTarget = params?.targetPath ?? params?.filePath;
+        if (typeof rawTarget !== 'string' || rawTarget.trim().length === 0) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32602, message: 'Invalid params: targetPath must be a non-empty string' },
+              id
+            })
+          );
+          break;
+        }
+        if (
+          params?.debounceMs !== undefined &&
+          (typeof params.debounceMs !== 'number' || !Number.isFinite(params.debounceMs) || params.debounceMs < 0)
+        ) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32602, message: 'Invalid params: debounceMs must be a non-negative number' },
+              id
+            })
+          );
+          break;
+        }
+        try {
+          const watchedPath = this.startProjectWatcher(rawTarget.trim(), params?.debounceMs);
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              result: {
+                status: 'WATCHING',
+                targetPath: watchedPath
+              },
+              id
+            })
+          );
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Failed to start project file watcher' },
+              id
+            })
+          );
+        }
+        break;
+      }
+
+      case 'render.preflight':
+      case 'render.start': {
+        try {
+          if (isRenderPipelineMethod(method)) {
+            const result = this.renderHandlers[method](params ?? {});
+            ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+          }
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Render pipeline execution failed' },
+              id
+            })
+          );
+        }
         break;
       }
 
