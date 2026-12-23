@@ -20,6 +20,12 @@ import {
   isAiDirectorMethod,
   type AiDirectorRpcHandlers
 } from './ai_director.js';
+import {
+  createRenderJobRunner,
+  SAFE_JOB_ID_REGEX,
+  type RenderJobProgressEvent,
+  type RenderJobRunner
+} from './render_job_runner.js';
 
 export interface VacDaemonConfig {
   startPort?: number;
@@ -27,6 +33,7 @@ export interface VacDaemonConfig {
   host?: string;
   watchProjectPath?: string;
   workspaceRoot?: string;
+  exportRoot?: string;
 }
 
 export class VacStudioDaemon {
@@ -41,8 +48,24 @@ export class VacStudioDaemon {
   private workspaceManager: WorkspaceManager | null = null;
   private workspaceHandlers: WorkspaceRpcHandlers | null = null;
   private aiDirectorHandlers: AiDirectorRpcHandlers = createAiDirectorHandlers();
+  private renderJobRunner: RenderJobRunner | null = null;
   private fileWatcher: ProjectFileWatcher | null = null;
   private watchedProjectPath: string | null = null;
+
+  private getRenderJobRunner(explicitExportRoot?: string): RenderJobRunner {
+    if (!this.renderJobRunner) {
+      this.renderJobRunner = createRenderJobRunner({
+        exportRoot: explicitExportRoot ?? (process.env.VAC_EXPORT_ROOT || undefined),
+        onProgress: (ev: RenderJobProgressEvent) => {
+          this.broadcastNotification('render.progress', {
+            ...ev,
+            artifactUrl: `/api/exports/${ev.jobId}`
+          });
+        }
+      });
+    }
+    return this.renderJobRunner;
+  }
 
   private getWorkspaceHandlers(): WorkspaceRpcHandlers {
     if (!this.workspaceHandlers) {
@@ -64,6 +87,13 @@ export class VacStudioDaemon {
       workspaceRoot: config.workspaceRoot ?? (process.env.VAC_WORKSPACE_ROOT || undefined)
     });
     this.workspaceHandlers = createWorkspaceHandlers(this.workspaceManager);
+
+    // Initialize M7 RenderJobRunner with explicit config or VAC_EXPORT_ROOT override
+    if (this.renderJobRunner) {
+      this.renderJobRunner.shutdown();
+      this.renderJobRunner = null;
+    }
+    this.getRenderJobRunner(config.exportRoot ?? (process.env.VAC_EXPORT_ROOT || undefined));
 
     // 1. Probe & Bind Port with Collision Detection (PRD §4.1)
     const probeResult = await probeAndBindPort(startPort, endPort, host, (req, res) => {
@@ -151,6 +181,11 @@ export class VacStudioDaemon {
   }
 
   stop() {
+    if (this.renderJobRunner) {
+      this.renderJobRunner.shutdown();
+      this.renderJobRunner = null;
+    }
+
     if (this.fileWatcher) {
       this.fileWatcher.close();
       this.fileWatcher = null;
@@ -382,6 +417,93 @@ export class VacStudioDaemon {
       return;
     }
 
+    // Endpoint 7: M7 Export Artifact HTTP Streaming with Range & Security Validation
+    const rawUrlPath = (req.url ?? '/').split('?')[0];
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      (url.pathname.startsWith('/api/exports/') || rawUrlPath.startsWith('/api/exports/'))
+    ) {
+      const rawSegment = rawUrlPath.startsWith('/api/exports/')
+        ? rawUrlPath.slice('/api/exports/'.length)
+        : url.pathname.slice('/api/exports/'.length);
+
+      let decodedJobId = '';
+      try {
+        decodedJobId = decodeURIComponent(rawSegment);
+      } catch {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'INVALID_JOB_ID', message: 'Malformed jobId encoding' }));
+        return;
+      }
+
+      if (
+        !rawSegment ||
+        rawSegment.includes('/') ||
+        rawSegment.includes('\\') ||
+        decodedJobId.includes('/') ||
+        decodedJobId.includes('\\') ||
+        decodedJobId.includes('..') ||
+        !SAFE_JOB_ID_REGEX.test(decodedJobId)
+      ) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: 'INVALID_JOB_ID', jobId: rawSegment }));
+        return;
+      }
+
+      const filePath = this.getRenderJobRunner().getArtifactPath(decodedJobId);
+      if (!filePath || !fs.existsSync(filePath)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ error: 'EXPORT_NOT_FOUND', jobId: decodedJobId }));
+        return;
+      }
+
+      const stat = fs.statSync(filePath);
+      const fileSize = stat.size;
+      const ext = path.extname(filePath).toLowerCase();
+      const contentType = ext === '.mov' ? 'video/quicktime' : 'video/mp4';
+      const rangeHeader = req.headers.range;
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!match) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          res.end();
+          return;
+        }
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
+        if (start >= fileSize || start > end) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${fileSize}`);
+          res.end();
+          return;
+        }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+      } else {
+        res.statusCode = 200;
+        res.setHeader('Content-Length', String(fileSize));
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        fs.createReadStream(filePath).pipe(res);
+      }
+      return;
+    }
+
     // Fallback 404
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'NOT_FOUND', path: url.pathname }));
@@ -484,6 +606,7 @@ export class VacStudioDaemon {
                 'telemetry-hud',
                 'earshot-mix',
                 'render-preflight',
+                'render-export',
                 'file-watcher',
                 'workspace-manager',
                 'ai-director'
@@ -697,8 +820,7 @@ export class VacStudioDaemon {
         break;
       }
 
-      case 'render.preflight':
-      case 'render.start': {
+      case 'render.preflight': {
         try {
           if (isRenderPipelineMethod(method)) {
             const result = this.renderHandlers[method](params ?? {});
@@ -709,6 +831,126 @@ export class VacStudioDaemon {
             JSON.stringify({
               jsonrpc: '2.0',
               error: { code: -32000, message: err?.message ?? 'Render pipeline execution failed' },
+              id
+            })
+          );
+        }
+        break;
+      }
+
+      case 'render.start': {
+        try {
+          const shouldExecuteRealRender =
+            params?.executeRender === true || typeof params?.preset === 'string';
+          if (shouldExecuteRealRender) {
+            const runner = this.getRenderJobRunner();
+            const preflightInput =
+              params?.preflightInput && typeof params.preflightInput === 'object'
+                ? params.preflightInput
+                : {
+                    evaluatedAtFrame: params?.evaluatedAtFrame,
+                    fps: params?.fps,
+                    hb12: params?.hb12,
+                    hb17: params?.hb17,
+                    hb18: params?.hb18,
+                    hb19: params?.hb19
+                  };
+            const result = runner.startJob({
+              projectId: params?.projectId,
+              projectName: params?.projectName,
+              engine: params?.engine,
+              preset: params?.preset,
+              width: params?.width,
+              height: params?.height,
+              fps: params?.fps,
+              totalFrames: params?.totalFrames,
+              outputDir: params?.outputDir,
+              preflightInput
+            });
+            if (!result.blocked && result.job) {
+              result.job.artifactUrl = `/api/exports/${result.jobId}`;
+            }
+            ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+          } else {
+            const result = this.renderHandlers['render.start'](params ?? {});
+            ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+          }
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Render start execution failed' },
+              id
+            })
+          );
+        }
+        break;
+      }
+
+      case 'render.cancel': {
+        if (typeof params?.jobId !== 'string' || params.jobId.trim().length === 0) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32602, message: 'Invalid params: jobId must be a non-empty string' },
+              id
+            })
+          );
+          break;
+        }
+        try {
+          const result = this.getRenderJobRunner().cancelJob(params.jobId.trim());
+          ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Render cancel failed' },
+              id
+            })
+          );
+        }
+        break;
+      }
+
+      case 'render.status': {
+        if (typeof params?.jobId !== 'string' || params.jobId.trim().length === 0) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32602, message: 'Invalid params: jobId must be a non-empty string' },
+              id
+            })
+          );
+          break;
+        }
+        try {
+          const job = this.getRenderJobRunner().getJob(params.jobId.trim());
+          const normalized = job ? { ...job, artifactUrl: `/api/exports/${job.jobId}` } : null;
+          ws.send(JSON.stringify({ jsonrpc: '2.0', result: normalized, id }));
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Render status lookup failed' },
+              id
+            })
+          );
+        }
+        break;
+      }
+
+      case 'render.listJobs': {
+        try {
+          const jobs = this.getRenderJobRunner()
+            .listJobs()
+            .map((j) => ({ ...j, artifactUrl: `/api/exports/${j.jobId}` }));
+          ws.send(JSON.stringify({ jsonrpc: '2.0', result: jobs, id }));
+        } catch (err: any) {
+          ws.send(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              error: { code: -32000, message: err?.message ?? 'Render listJobs failed' },
               id
             })
           );
