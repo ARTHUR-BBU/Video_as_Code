@@ -31,7 +31,9 @@ import type {
 } from './components/inspector/AiDirectorPanel';
 import {
   ExportPreflightModal,
-  type PreflightResultSummary
+  type PreflightResultSummary,
+  type ExportPresetId,
+  type ExportRenderJobState
 } from './components/shell/ExportPreflightModal';
 import { HyperFramesHost } from './components/stage/HyperFramesHost';
 import { VectorHost } from './components/stage/VectorHost';
@@ -114,6 +116,13 @@ export function App() {
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [preflightModalOpen, setPreflightModalOpen] = useState(false);
   const [preflightResult, setPreflightResult] = useState<PreflightResultSummary | null>(null);
+  const [selectedExportPreset, setSelectedExportPreset] = useState<ExportPresetId>('mp4_h264');
+  const [activeRenderJob, setActiveRenderJob] = useState<ExportRenderJobState | null>(null);
+  const discoveryPortRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    discoveryPortRef.current = discovery?.port ?? null;
+  }, [discovery?.port]);
 
   useEffect(() => {
     try {
@@ -1146,6 +1155,138 @@ export function App() {
     void runPreflightRpc('render.preflight', fixedSpring);
   }, [springParams, dampingSuggestion, applyDampingFix, runPreflightRpc]);
 
+  const handleStartProductionExport = useCallback(
+    async (preset: ExportPresetId) => {
+      const client = rpcClientRef.current;
+      if (!client || client.getState() !== 'CONNECTED') {
+        setRenderStatus('DAEMON_OFFLINE');
+        return;
+      }
+
+      const spec = STAGE_ASPECT_SPECS[aspectRatio];
+      const currentIR = motionIRByEngine[activeEngineRef.current];
+      const renderTotalFrames = Math.min(Math.max(60, totalFramesRef.current), 180);
+
+      setIsRendering(true);
+      setRenderStatus(`EXPORTING (${preset})...`);
+      try {
+        const res: any = await client.call('render.start', {
+          executeRender: true,
+          preset,
+          projectId: activeProjectIdRef.current ?? currentIR.meta.projectId,
+          projectName: currentIR.meta.compositionName || currentIR.meta.projectId,
+          engine: activeEngineRef.current,
+          width: spec.width,
+          height: spec.height,
+          fps,
+          totalFrames: renderTotalFrames,
+          preflightInput: {
+            evaluatedAtFrame: currentFrameRef.current,
+            fps,
+            hb17: {
+              layerId: springParams.layerId ?? 'hero-title-text',
+              layerType: 'text',
+              targetPx: springParams.targetPx,
+              springConfig: {
+                damping: springParams.damping,
+                stiffness: springParams.stiffness,
+                mass: springParams.mass
+              },
+              springSimulation: {
+                fromPx: springParams.fromPx ?? 0,
+                toPx: springParams.targetPx,
+                fps,
+                durationFrames: Math.max(60, Math.round(fps * 2)),
+                spring: {
+                  damping: springParams.damping,
+                  stiffness: springParams.stiffness,
+                  mass: springParams.mass
+                }
+              }
+            }
+          }
+        });
+
+        if (res?.blocked) {
+          setPreflightResult({
+            ok: false,
+            blocked: true,
+            status: 'PREFLIGHT_BLOCKED',
+            exitCode: res.exitCode,
+            evaluatedAtFrame: currentFrameRef.current
+          });
+          setRenderStatus(`BLOCKED (${res.exitCode ?? 'PREFLIGHT'})`);
+          setActiveRenderJob(null);
+          return;
+        }
+
+        if (res?.ok && res?.jobId) {
+          const job = res.job;
+          setPreflightResult({
+            ok: true,
+            blocked: false,
+            status: job?.status ?? 'RENDERING',
+            jobId: res.jobId,
+            evaluatedAtFrame: currentFrameRef.current
+          });
+          setActiveRenderJob((prev) => {
+            if (
+              prev &&
+              prev.jobId === res.jobId &&
+              (prev.status === 'COMPLETED' || prev.status === 'CANCELLED' || prev.status === 'FAILED')
+            ) {
+              return {
+                ...prev,
+                durationSec: job?.durationSec ?? prev.durationSec,
+                measuredLufs: job?.measuredLufs ?? prev.measuredLufs,
+                codecSummary: job?.codecSummary ?? prev.codecSummary
+              };
+            }
+            return {
+              jobId: res.jobId,
+              status: job?.status ?? 'RENDERING',
+              preset: job?.preset ?? preset,
+              frame: job?.currentFrame ?? 0,
+              totalFrames: job?.totalFrames ?? renderTotalFrames,
+              percent: job?.percent ?? 0,
+              elapsedMs: 0,
+              etaMs: 0,
+              outputPath: job?.outputPath,
+              durationSec: job?.durationSec,
+              measuredLufs: job?.measuredLufs,
+              codecSummary: job?.codecSummary
+            };
+          });
+        }
+      } catch (err: any) {
+        setRenderStatus(`ERR: ${err?.message ?? 'EXPORT_FAILED'}`);
+        setActiveRenderJob({
+          jobId: 'error',
+          status: 'FAILED',
+          preset,
+          frame: 0,
+          totalFrames: renderTotalFrames,
+          percent: 0,
+          error: err?.message ?? 'EXPORT_FAILED'
+        });
+      } finally {
+        setIsRendering(false);
+      }
+    },
+    [aspectRatio, motionIRByEngine, fps, springParams]
+  );
+
+  const handleCancelProductionExport = useCallback(async (jobId: string) => {
+    const client = rpcClientRef.current;
+    if (!client || client.getState() !== 'CONNECTED' || !jobId) return;
+    try {
+      await client.call('render.cancel', { jobId });
+      setRenderStatus('CANCELLED');
+    } catch (err: any) {
+      console.warn('[VAC-RENDER] render.cancel failed:', err?.message ?? err);
+    }
+  }, []);
+
   const handleSelectTemplate = useCallback((tpl: ArmoryTemplateCard) => {
     if (!rpcClientRef.current) return;
     rpcClientRef.current
@@ -1504,6 +1645,46 @@ export function App() {
               })
               .catch(() => {});
           }
+        } else if (notification.method === 'render.progress' && notification.params?.jobId) {
+          const ev = notification.params;
+          const daemonPort = discoveryPortRef.current ?? res.port;
+          const completedUrl =
+            ev.status === 'COMPLETED' && daemonPort
+              ? `http://127.0.0.1:${daemonPort}/api/exports/${ev.jobId}`
+              : undefined;
+
+          if (ev.status === 'COMPLETED') {
+            setRenderStatus(`EXPORTED (${ev.jobId})`);
+          } else if (ev.status === 'CANCELLED') {
+            setRenderStatus('CANCELLED');
+          } else if (ev.status === 'FAILED') {
+            setRenderStatus(`FAILED (${ev.error ?? 'RENDER_ERROR'})`);
+          } else if (ev.status === 'RENDERING') {
+            setRenderStatus(`RENDERING ${typeof ev.percent === 'number' ? ev.percent : 0}%`);
+          }
+
+          setActiveRenderJob((prev) => ({
+            jobId: ev.jobId,
+            status: ev.status,
+            preset: ev.preset ?? prev?.preset ?? 'mp4_h264',
+            frame: typeof ev.frame === 'number' ? ev.frame : prev?.frame ?? 0,
+            totalFrames: typeof ev.totalFrames === 'number' ? ev.totalFrames : prev?.totalFrames ?? 0,
+            percent: typeof ev.percent === 'number' ? ev.percent : prev?.percent ?? 0,
+            elapsedMs: typeof ev.elapsedMs === 'number' ? ev.elapsedMs : prev?.elapsedMs,
+            etaMs: typeof ev.etaMs === 'number' ? ev.etaMs : prev?.etaMs,
+            outputPath: ev.outputPath ?? prev?.outputPath,
+            artifactUrl: completedUrl ?? (prev?.jobId === ev.jobId ? prev?.artifactUrl : undefined),
+            fileSizeBytes:
+              typeof ev.fileSizeBytes === 'number'
+                ? ev.fileSizeBytes
+                : prev?.jobId === ev.jobId
+                  ? prev?.fileSizeBytes
+                  : undefined,
+            durationSec: prev?.jobId === ev.jobId ? prev?.durationSec : undefined,
+            measuredLufs: prev?.jobId === ev.jobId ? prev?.measuredLufs : undefined,
+            codecSummary: ev.codecSummary ?? (prev?.jobId === ev.jobId ? prev?.codecSummary : undefined),
+            error: ev.error
+          }));
         }
       });
       await client.connect();
@@ -1963,6 +2144,11 @@ export function App() {
         dampingSuggestion={dampingSuggestion}
         onApplyDampingFix={handlePreflightDampingFix}
         locale={locale}
+        selectedPreset={selectedExportPreset}
+        onChangePreset={setSelectedExportPreset}
+        renderJob={activeRenderJob}
+        onStartExport={handleStartProductionExport}
+        onCancelExport={handleCancelProductionExport}
       />
 
       {/* M1.3 Real MP4 Reference Decoder & Optical Diff Canvas (TC-SYNC-02 / TC-SYNC-03) */}

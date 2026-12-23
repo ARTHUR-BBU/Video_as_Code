@@ -40,6 +40,7 @@ yarn-error.log*
 /skills/.upgrade-staging/
 
 # Root-Level Scratch Media, Ad-Hoc Exports & Local Pipelines (Kept off Git)
+vac_studio/exports/
 /*.mp4
 /*.mov
 /*.wav

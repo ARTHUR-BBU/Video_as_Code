@@ -1,0 +1,103 @@
+{
+  "acceptanceGate": "M7_REAL_FFMPEG_MP4_PRORES_RENDER_PIPELINE",
+  "standard": "ISO/IEC/IEEE 29148:2018 (M7 Real Headless Chrome CDP + Real FFmpeg/FFprobe + Daemon WS/HTTP)",
+  "evaluatedAt": "2026-12-23T00:49:09.622Z",
+  "totalDurationSeconds": 17.5,
+  "criteria": {
+    "m7RenderE2E": {
+      "suiteId": "M7-PRODUCTION-RENDER-EXPORT-E2E",
+      "standard": "ISO/IEC/IEEE 29148:2018 (M7 Real Headless Chrome CDP + Real FFmpeg/FFprobe + Daemon WS/HTTP)",
+      "evaluatedAt": "2026-12-23T00:49:07.637Z",
+      "daemonPort": 9720,
+      "viewportUrl": "http://127.0.0.1:8857",
+      "uncaughtPageErrors": [],
+      "consoleErrors": [],
+      "flows": {
+        "flow1_hb18PreflightHardBlock": {
+          "flowId": "FLOW-1-HB18-PREFLIGHT-HARD-BLOCK",
+          "name": "HB18 Pre-Flight Hard Block (30f Dead-Hold -> Blocked & 0 Files Written)",
+          "passed": true,
+          "durationMs": 19.8,
+          "metrics": {
+            "ok": false,
+            "blocked": true,
+            "status": "PREFLIGHT_BLOCKED",
+            "exitCode": "EXIT_CODE_HB18_LIVING_HOLD_VIOLATION",
+            "numericExitCode": 18,
+            "exportRootFileCount": 0
+          }
+        },
+        "flow2_mp4UiExportFfprobeAndChromePlayback": {
+          "flowId": "FLOW-2-MP4-UI-EXPORT-FFPROBE-PLAYBACK",
+          "name": "Real MP4 (H.264/AAC) UI Export + ffprobe + HTTP Range 206 + Chrome <video> Playback",
+          "passed": true,
+          "durationMs": 5624.25,
+          "metrics": {
+            "jobId": "vac_job_1797986937546_0001_897bf5",
+            "sawProgressPanel": true,
+            "fileSizeBytes": 2743577,
+            "videoCodec": "h264",
+            "videoPixFmt": "yuv420p",
+            "audioCodec": "aac",
+            "audioSampleRate": "48000",
+            "ffprobeDurationSec": 3,
+            "chromeVideo": {
+              "src": "http://127.0.0.1:9720/api/exports/vac_job_1797986937546_0001_897bf5",
+              "readyState": 4,
+              "videoWidth": 1920,
+              "videoHeight": 1080,
+              "duration": 3
+            },
+            "rangeStatusCode": 206,
+            "rangeBytesReceived": 1024,
+            "rangeContentType": "video/mp4"
+          }
+        },
+        "flow3_prores422HqExportAndFfprobe": {
+          "flowId": "FLOW-3-PRORES-422-HQ-EXPORT-FFPROBE",
+          "name": "Real ProRes 422 HQ (.mov) Export + ffprobe (prores yuv422p10le + pcm_s24le)",
+          "passed": true,
+          "durationMs": 1813.63,
+          "metrics": {
+            "jobId": "vac_job_1797986943096_0002_9c2dd5",
+            "status": "COMPLETED",
+            "outputExt": ".mov",
+            "fileSizeBytes": 2530641,
+            "videoCodec": "prores",
+            "videoPixFmt": "yuv422p10le",
+            "audioCodec": "pcm_s24le",
+            "audioSampleRate": "48000",
+            "ffprobeDurationSec": 1
+          }
+        },
+        "flow4_liveMidFlightCancellation": {
+          "flowId": "FLOW-4-LIVE-MIDFLIGHT-CANCELLATION",
+          "name": "Live Mid-Flight Cancellation (900f Job -> CANCELLED & Partial Output Deleted)",
+          "passed": true,
+          "durationMs": 2726.97,
+          "metrics": {
+            "jobId": "vac_job_1797986944907_0003_d3c28c",
+            "cancelOk": true,
+            "cancelStatus": "CANCELLED",
+            "finalJobStatus": "CANCELLED",
+            "partialOutputExists": false
+          }
+        },
+        "flow5_artifactSecurityNegativeControl": {
+          "flowId": "FLOW-5-ARTIFACT-SECURITY-NEGATIVE-CONTROL",
+          "name": "Artifact Security Negative Control (Path Traversal -> 400, Missing ID -> 404)",
+          "passed": true,
+          "durationMs": 6.56,
+          "metrics": {
+            "traversalStatusCode": 400,
+            "missingStatusCode": 404
+          }
+        }
+      },
+      "passedFlows": 5,
+      "totalFlows": 5,
+      "verdict": "PASSED"
+    }
+  },
+  "overallVerdict": "M7_GATE_PASSED"
+}
